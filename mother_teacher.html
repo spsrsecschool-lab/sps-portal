@@ -1940,15 +1940,26 @@ async function loadAttReport(){
     const prevToStr=prevEnd.getFullYear()+'-'+String(prevEnd.getMonth()+1).padStart(2,'0')+'-'+String(prevEnd.getDate()).padStart(2,'0')
     const sessStart=SESS?.start_date||''
     if(sessStart&&prevToStr>=sessStart){
-      let _prevAttRaw=[];for(let _r=0;;_r+=1000){const{data:_c}=await sb.from('student_attendance').select('enrollment_id,date,status').in('enrollment_id',eids).gte('date',sessStart).lte('date',prevToStr).range(_r,_r+999);if(_c&&_c.length)_prevAttRaw.push(..._c);if(!_c||_c.length<1000)break}
+      let _prevAttRaw=[];for(let _r=0;;_r+=1000){const{data:_c}=await sb.from('student_attendance').select('enrollment_id,date,status').in('enrollment_id',eids).gte('date',sessStart).lte('date',prevToStr).order('date').range(_r,_r+999);if(_c&&_c.length)_prevAttRaw.push(..._c);if(!_c||_c.length<1000)break}
       const _dd={};_prevAttRaw.forEach(a=>{_dd[a.enrollment_id+'|'+a.date]=a});const prevAtt=Object.values(_dd)
       const{data:prevMonthly}=await sb.from('attendance_monthly').select('enrollment_id,from_date,to_date,present_count').in('enrollment_id',eids).gte('from_date',sessStart).lte('to_date',prevToStr)
       const{data:prevHols}=await sb.from('holidays').select('date,class_ids').eq('session_id',SESS?.session_id||'').gte('date',sessStart).lte('date',prevToStr)
       const prevHolSet=new Set((prevHols||[]).filter(h=>!h.class_ids||h.class_ids.includes(MY_CLASS.class_id)).map(h=>h.date))
-      const mPer={};(prevMonthly||[]).forEach(m=>{if(!m.from_date.endsWith('-01'))return;const[_y,_mo]=m.from_date.split('-');const _ld=new Date(parseInt(_y),parseInt(_mo),0).getDate();if(m.to_date!==_y+'-'+_mo+'-'+String(_ld).padStart(2,'0'))return;if(!mPer[m.enrollment_id])mPer[m.enrollment_id]=[];mPer[m.enrollment_id].push({f:m.from_date,t:m.to_date,p:m.present_count})})
-      eids.forEach(eid=>{let t=0;(mPer[eid]||[]).forEach(p=>t+=p.p);_prevPMap[eid]=t})
-      prevAtt.forEach(a=>{if(a.status!=='P'&&a.status!=='L')return;const dow=new Date(a.date+'T12:00:00').getDay();if(dow===0)return;if(prevHolSet.has(a.date))return;if(MY_EXAM_PREP_HOLS&&MY_EXAM_PREP_HOLS.has(a.date))return;const ps=mPer[a.enrollment_id]||[];if(ps.some(p=>a.date>=p.f&&a.date<=p.t))return;if(!_prevPMap[a.enrollment_id])_prevPMap[a.enrollment_id]=0;_prevPMap[a.enrollment_id]++})
-      console.log('[PREV] month='+month+'/'+year,'range='+sessStart+'→'+prevToStr,'raw='+_prevAttRaw.length,'deduped='+prevAtt.length,'dupes='+(_prevAttRaw.length-prevAtt.length))
+      const mByMonth={};(prevMonthly||[]).forEach(m=>{if(!m.from_date.endsWith('-01'))return;const[_y,_mo]=m.from_date.split('-');const _ld=new Date(parseInt(_y),parseInt(_mo),0).getDate();if(m.to_date!==_y+'-'+_mo+'-'+String(_ld).padStart(2,'0'))return;if(!mByMonth[m.from_date])mByMonth[m.from_date]={};mByMonth[m.from_date][m.enrollment_id]=m.present_count})
+      const dayMap={};prevAtt.forEach(a=>{if(!dayMap[a.enrollment_id])dayMap[a.enrollment_id]={};dayMap[a.enrollment_id][a.date]=a.status})
+      let _sy=parseInt(sessStart.slice(0,4)),_sm=parseInt(sessStart.slice(5,7))
+      const _ey=prevEnd.getFullYear(),_em=prevEnd.getMonth()+1
+      while(_sy<_ey||(_sy===_ey&&_sm<=_em)){
+        const _dim=new Date(_sy,_sm,0).getDate()
+        const mFrom=_sy+'-'+String(_sm).padStart(2,'0')+'-01'
+        const mRecs=mByMonth[mFrom]
+        eids.forEach(eid=>{
+          if(mRecs&&mRecs[eid]!=null){_prevPMap[eid]=(_prevPMap[eid]||0)+(mRecs[eid]||0)}
+          else{const dm=dayMap[eid]||{};for(let _d=1;_d<=_dim;_d++){const ds=_sy+'-'+String(_sm).padStart(2,'0')+'-'+String(_d).padStart(2,'0');const st=dm[ds];if(st!=='P'&&st!=='L')continue;if(new Date(ds+'T12:00:00').getDay()===0)continue;if(prevHolSet.has(ds))continue;if(MY_EXAM_PREP_HOLS&&MY_EXAM_PREP_HOLS.has(ds))continue;_prevPMap[eid]=(_prevPMap[eid]||0)+1}}
+        })
+        _sm++;if(_sm>12){_sm=1;_sy++}
+      }
+      console.log('[PREV] month='+month+'/'+year,'range='+sessStart+'→'+prevToStr)
     }
   }
 
@@ -1972,14 +1983,14 @@ async function loadAttReport(){
     let h='<div class="card" style="overflow-x:auto"><h3>'+monthName+' — Working Days: '+workingDays+' <span style="font-size:11px;font-weight:600;color:var(--ink-soft)">· uploaded as monthly totals</span></h3>'
       +'<div style="font-size:12px;color:var(--ink-soft);margin-bottom:10px">This month was back-filled with monthly totals, so only Present/Absent counts are available (no day-by-day record).</div>'
       +'<table><thead><tr><th>Roll</th><th>Student Name</th><th>Father\'s Name</th><th style="text-align:center">Working</th><th style="text-align:center">P</th><th style="text-align:center">Prev</th><th style="text-align:center">Total</th></tr></thead><tbody>'
-    CLASS_STUDENTS.forEach(s=>{const m=mMap[s.enrollment_id];h+='<tr>'
+    CLASS_STUDENTS.forEach(s=>{const m=mMap[s.enrollment_id];let _mP=0;if(m){_mP=m.present_count||0}else{days.forEach(d=>{if(d.isSun||d.isHol)return;const st=attMap[s.enrollment_id]?.[d.dateStr]||'';if(st==='P'||st==='L')_mP++})};const prevP=_prevPMap[s.enrollment_id]||0;h+='<tr>'
       +'<td class="mono" style="font-weight:700">'+esc(s.roll_no||'—')+'</td>'
       +'<td style="font-weight:600;white-space:nowrap">'+esc(s.students?.full_name||'?')+'</td>'
       +'<td style="color:var(--ink-soft);white-space:nowrap">'+esc(s.students?.father_name||'—')+'</td>'
-      +'<td style="text-align:center;font-weight:700">'+(m?m.working_days:'—')+'</td>'
-      +'<td style="text-align:center;font-weight:700;color:var(--success)">'+(m?m.present_count:'—')+'</td>'
-      +'<td style="text-align:center;font-weight:700">'+(_prevPMap[s.enrollment_id]||0)+'</td>'
-      +'<td style="text-align:center;font-weight:700;color:var(--indigo)">'+((m?m.present_count:0)+(_prevPMap[s.enrollment_id]||0))+'</td></tr>'})
+      +'<td style="text-align:center;font-weight:700">'+(m?m.working_days:workingDays)+'</td>'
+      +'<td style="text-align:center;font-weight:700;color:var(--success)">'+_mP+'</td>'
+      +'<td style="text-align:center;font-weight:700">'+prevP+'</td>'
+      +'<td style="text-align:center;font-weight:700;color:var(--indigo)">'+(_mP+prevP)+'</td></tr>'})
     h+='</tbody></table></div>'
     el.innerHTML=h; return
   }
