@@ -1707,7 +1707,7 @@ async function loadAttReport(){
     const prevToStr=prevEnd.getFullYear()+'-'+String(prevEnd.getMonth()+1).padStart(2,'0')+'-'+String(prevEnd.getDate()).padStart(2,'0')
     const sessStart=SESS?.start_date||''
     if(sessStart&&prevToStr>=sessStart){
-      let _prevAttRaw=[];for(let _r=0;;_r+=1000){const{data:_c}=await sb.from('student_attendance').select('enrollment_id,date,status').in('enrollment_id',eids).gte('date',sessStart).lte('date',prevToStr).order('date').range(_r,_r+999);if(_c&&_c.length)_prevAttRaw.push(..._c);if(!_c||_c.length<1000)break}
+      let _prevAttRaw=[];for(let _r=0;;_r+=1000){const{data:_c}=await sb.from('student_attendance').select('enrollment_id,date,status').in('enrollment_id',eids).gte('date',sessStart).lte('date',prevToStr).order('date').order('enrollment_id').range(_r,_r+999);if(_c&&_c.length)_prevAttRaw.push(..._c);if(!_c||_c.length<1000)break}
       const _dd={};_prevAttRaw.forEach(a=>{_dd[a.enrollment_id+'|'+a.date]=a});const prevAtt=Object.values(_dd)
       const{data:prevMonthly}=await sb.from('attendance_monthly').select('enrollment_id,from_date,to_date,present_count').in('enrollment_id',eids).gte('from_date',sessStart).lte('to_date',prevToStr)
       const{data:prevHols}=await sb.from('holidays').select('date,class_ids').eq('session_id',SESS?.session_id||'').gte('date',sessStart).lte('date',prevToStr)
@@ -2823,7 +2823,7 @@ async function loadAssessMarks(){
     // Get attendance per student — but monthly (Previous Attendance) OVERRIDES
     // daily for its period, so we drop daily records inside a monthly period
     // before adding the monthly present_count (otherwise those days double-count).
-    let attData=[];for(let _r=0;;_r+=1000){const{data:_c}=await sb.from('student_attendance').select('enrollment_id,status,date').in('enrollment_id',eids).gte('date',sessStart).lte('date',attToStr).order('date').range(_r,_r+999);if(_c&&_c.length)attData.push(..._c);if(!_c||_c.length<1000)break}
+    let attData=[];for(let _r=0;;_r+=1000){const{data:_c}=await sb.from('student_attendance').select('enrollment_id,status,date').in('enrollment_id',eids).gte('date',sessStart).lte('date',attToStr).order('date').order('enrollment_id').range(_r,_r+999);if(_c&&_c.length)attData.push(..._c);if(!_c||_c.length<1000)break}
     const byStudent={}
     let monthPeriods={}
     try{
