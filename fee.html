@@ -287,7 +287,7 @@
             </div>
             <div class="form-group">
               <label style="color:var(--accent);font-weight:600;">Collect tuition till</label>
-              <select id="c_tuitionTill" style="border-color:var(--accent)" onchange="runFamilyAutoAllocate()"></select>
+              <select id="c_tuitionTill" style="border-color:var(--accent)" onchange="prefillTuitionCash()"></select>
             </div>
           </div>
           <div class="form-group">
@@ -1457,7 +1457,7 @@ function getCheckedSiblings(){
 }
 
 function onSibCheckChange(){
-  if(counterMode==='auto')runFamilyAutoAllocate()
+  if(counterMode==='auto')prefillTuitionCash()
 }
 
 function togglePrevLedger(el){
@@ -1487,6 +1487,7 @@ function switchCounterMode(mode){
     if($('c_markAllPaid'))$('c_markAllPaid').checked=false;
     $('autoAllocPreview').style.display='none';
     autoAllocPlan=[]; updateFamilyLock();
+    prefillTuitionCash();
   }else if(mode==='extra'){
     // Exam / Misc fees — separate from the allocation engine entirely.
     if(ec)ec.style.display='block';
@@ -1677,6 +1678,30 @@ function updateFamilyLock(){
     bar.className='lock-bar unmatched'; statusEl.className='lk-status unmatched'; statusEl.textContent='Enter an amount to proceed';
     btn.disabled=true; btn.textContent='Enter an amount to proceed'; btn.className='btn btn-ghost';
   }
+}
+
+function prefillTuitionCash(){
+  if(counterMode!=='auto'||!activeSiblings.length)return
+  const selectedSibs=getCheckedSiblings()
+  if(!selectedSibs.length){runFamilyAutoAllocate();return}
+  const tillMonth=$('c_tuitionTill')?.value
+  if(!tillMonth){runFamilyAutoAllocate();return}
+  const tillIdx=MONTHS.indexOf(tillMonth)
+  if(tillIdx<0){runFamilyAutoAllocate();return}
+  const months=MONTHS.slice(0,tillIdx+1)
+  let total=0
+  selectedSibs.forEach(stu=>{
+    months.forEach(m=>{
+      const mi=MONTHS.indexOf(m)
+      const mt=monthlyTuitionForMonth(stu,mi)
+      const paid=getMonthPayments(stu.enrollment_id,m).reduce((s,p)=>s+(p.tuition||0),0)
+      const wv=getWaivedAmount(stu,m)
+      const due=Math.max(0,mt-wv-paid)
+      total+=due
+    })
+  })
+  $('c_totalCash').value=total>0?total:''
+  runFamilyAutoAllocate()
 }
 
 // ══════════════════════════════════════════════
