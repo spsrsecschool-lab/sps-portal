@@ -14352,6 +14352,7 @@ function renderQPBuilder(){
   h+='<button class="btn btn-success" onclick="saveQP(\'final\')">Mark Final &amp; Save</button>'
   h+='<button class="btn btn-soft" onclick="previewQP()">Preview</button>'
   if(c.paper_id)h+='<button class="btn btn-danger" onclick="deleteQP(\''+c.paper_id+'\')">Delete Paper</button>'
+  h+='<button class="btn btn-soft" onclick="qpOpenPasteModal()" style="background:var(--indigo-50,#eef2ff);color:var(--indigo,#4f46e5);font-weight:600">&#128203; Paste Paper</button>'
   h+='</div>'
 
 
@@ -14396,6 +14397,8 @@ function renderQPBuilder(){
   sh+='<hr>'
   sh+='<button onclick="qpSmartAdd(\'question\')">+ Question</button>'
   sh+='<button onclick="qpSmartAdd(\'section\')">+ Section</button>'
+  sh+='<hr>'
+  sh+='<button onclick="qpOpenPasteModal()" style="background:var(--indigo-50,#eef2ff);color:var(--indigo,#4f46e5);font-weight:600">&#128203; Paste Paper</button>'
   $('qpSide').innerHTML=sh
 }
 
@@ -15170,6 +15173,263 @@ async function deleteQP(paperId){
     toast('Paper deleted','success')
     qpBackToList()
   }catch(e){toast('Delete failed: '+(e.message||e),'error')}
+}
+
+// ── Paste Paper (Text Parser) ──
+
+function _qpDetectType(tag){
+  const t=(tag||'').toLowerCase().replace(/[\s_-]+/g,'')
+  if(t==='mcq'||t==='multiplechoice')return 'mcq'
+  if(t==='fill'||t==='fillintheblank'||t==='fillblank'||t==='fillintheblank'||t==='fillintheblanks'||t==='fillinblanks')return 'fill_blank'
+  if(t==='tf'||t==='true/false'||t==='truefalse'||t==='trueorfalse')return 'true_false'
+  if(t==='match'||t==='matchthefollowing')return 'match'
+  if(t==='veryshort'||t==='veryshortanswer')return 'very_short'
+  if(t==='short'||t==='shortanswer')return 'short'
+  if(t==='long'||t==='longanswer')return 'long'
+  return 'regular'
+}
+
+function _qpDetectTypeFromHeading(h){
+  const lc=(h||'').toLowerCase()
+  if(/multiple\s*choice|mcq|correct\s+option|सही\s*विकल्प/.test(lc))return 'mcq'
+  if(/fill\s+in\s+the\s+blank|रिक्त\s*स्थान/.test(lc))return 'fill_blank'
+  if(/true\s*(or|\/)\s*false|सत्य\s*(या|अथवा)\s*असत्य/.test(lc))return 'true_false'
+  if(/match\s+the\s+following|मिलान/.test(lc))return 'match'
+  if(/very\s+short|अति\s*लघु/.test(lc))return 'very_short'
+  if(/short\s+answer|लघु\s*उत्तर/.test(lc))return 'short'
+  if(/long\s+answer|दीर्घ\s*उत्तर/.test(lc))return 'long'
+  return 'regular'
+}
+
+function _qpIsRoman(s){return /^[ivxlcdm]+$/i.test(s)}
+
+function qpParseText(text){
+  const lines=text.split('\n')
+  const sections=[],questions=[]
+  let curSec=null,curQ=null,curSp=null,secOrder=0
+
+  for(let i=0;i<lines.length;i++){
+    const line=lines[i].trim()
+    if(!line)continue
+
+    // SECTION header
+    const secM=line.match(/^(?:SECTION|खण्ड|खंड)\s+(.+)$/i)
+    if(secM){
+      secOrder++
+      curSec={id:_qpId(),title:line.toUpperCase(),sort_order:secOrder,attempt_any:null}
+      sections.push(curSec);curQ=null;curSp=null
+      continue
+    }
+
+    // "Attempt any N out of M"
+    const attM=line.match(/^\(?(?:attempt|solve|do)\s+(?:any\s+)?(\d+)\s+(?:out\s+of|from)\s+(\d+)\)?/i)
+    if(attM){
+      const n=parseInt(attM[1])
+      if(curQ&&curQ.subparts.length>0)curQ.attempt_any=n
+      else if(curSec)curSec.attempt_any=n
+      continue
+    }
+    // Hindi attempt: "कोई N प्रश्न हल कीजिए (कुल M में से)"
+    const attH=line.match(/कोई\s*(\d+)\s*.*?(\d+)\s*में\s*से/i)
+    if(attH){
+      const n=parseInt(attH[1])
+      if(curQ&&curQ.subparts.length>0)curQ.attempt_any=n
+      else if(curSec)curSec.attempt_any=n
+      continue
+    }
+
+    // Question: Q1. or Q.1. or Q 1. or 1.
+    const qM=line.match(/^(?:Q\.?\s*)?(\d+)\.\s*(.*)$/i)
+    if(qM&&parseInt(qM[1])>0){
+      let rest=qM[2]
+      let type='regular',marks=0,heading='',marksMode='equal'
+
+      // Explicit type tag [MCQ], [Fill], etc.
+      const typeM=rest.match(/^\[([^\]]+)\]\s*/)
+      if(typeM){
+        const detected=_qpDetectType(typeM[1])
+        if(detected!=='regular'){type=detected;rest=rest.slice(typeM[0].length)}
+      }
+
+      // Marks at end: [1×5=5] or [1x5=5]
+      const eqMarksM=rest.match(/\[\s*(\d+(?:\.\d+)?)\s*[×xX]\s*(\d+)\s*=\s*(\d+(?:\.\d+)?)\s*\]\s*$/)
+      if(eqMarksM){
+        marks=parseFloat(eqMarksM[3]);marksMode='equal'
+        rest=rest.slice(0,rest.lastIndexOf(eqMarksM[0])).trim()
+      }else{
+        const simpleM=rest.match(/\[\s*(\d+(?:\.\d+)?)\s*\]\s*$/)
+        if(simpleM){
+          marks=parseFloat(simpleM[1])
+          rest=rest.slice(0,rest.lastIndexOf(simpleM[0])).trim()
+        }
+      }
+
+      heading=rest.trim()
+      if(type==='regular'&&heading)type=_qpDetectTypeFromHeading(heading)
+
+      curQ={
+        id:_qpId(),section_id:curSec?curSec.id:null,
+        sort_order:questions.filter(q=>(q.section_id||null)===(curSec?curSec.id:null)).length+1,
+        type,heading,text:'',image_url:null,
+        marks,marks_mode:marksMode,subparts:[],attempt_any:null
+      }
+      if(type==='match')curQ.match_pairs=[]
+      questions.push(curQ);curSp=null
+      continue
+    }
+
+    if(!curQ)continue
+
+    // Match pair: "text | text" (skip Column A/B header)
+    if(curQ.type==='match'&&line.includes('|')){
+      if(/column|स्तम्भ|स्तंभ/i.test(line))continue
+      const parts=line.split('|').map(s=>s.trim())
+      if(parts.length>=2){
+        const a=parts[0].replace(/^\(?[ivxlcdm0-9]+[\.\)]\s*/i,'').replace(/^\d+[\.\)]\s*/,'')
+        const b=parts[1].replace(/^\(?[a-dक-घ][\.\)]\s*/i,'')
+        if(!curQ.match_pairs)curQ.match_pairs=[]
+        curQ.match_pairs.push({col_a:a,col_b:b})
+        continue
+      }
+    }
+
+    // MCQ options: (a) text — check BEFORE subparts since (c),(d) match roman
+    if(curQ.type==='mcq'&&curSp&&/^\(?[a-dक-घ]\)\s/i.test(line)){
+      const optParts=line.split(/(?=\(?[a-dक-घ]\)\s)/i)
+      let matched=false
+      optParts.forEach(part=>{
+        const m=part.trim().match(/^\(?[a-dक-घ]\)\s*(.+)$/i)
+        if(m){curSp.options.push({text:m[1].trim()});matched=true}
+      })
+      if(matched)continue
+    }
+
+    // Subpart: (i), (ii), (iii) or (1), (2) — roman or numeric
+    // Skip single letters a-d in MCQ context (those are options, not subparts)
+    const spM=line.match(/^\(([ivxlcdm]+|\d+)\)\s*(.*)$/i)
+    if(spM&&curQ.type!=='match'){
+      const spKey=spM[1].toLowerCase()
+      const isMCQOpt=curQ.type==='mcq'&&curSp&&/^[a-d]$/.test(spKey)
+      if(!isMCQOpt){
+        let spText=spM[2],spMarks=0
+        const spMarksM=spText.match(/\[\s*(\d+(?:\.\d+)?)\s*\]\s*$/)
+        if(spMarksM){
+          spMarks=parseFloat(spMarksM[1])
+          spText=spText.slice(0,spText.lastIndexOf(spMarksM[0])).trim()
+          curQ.marks_mode='individual'
+        }
+        curSp={id:_qpId(),text:spText,marks:spMarks,image_url:null,options:[],children:[]}
+        curQ.subparts.push(curSp)
+        continue
+      }
+    }
+
+    // Continuation text
+    if(curSp){
+      if(curSp.text)curSp.text+='\n'+line
+      else curSp.text=line
+    }else if(curQ){
+      if(curQ.text)curQ.text+='\n'+line
+      else curQ.text=line
+    }
+  }
+
+  // Post-processing
+  questions.forEach(q=>{
+    // If heading-only, no text, no subparts, and heading doesn't end with ':'
+    // → it's question text, not a heading
+    if(q.heading&&!q.text&&!q.subparts.length&&!q.heading.trim().endsWith(':')){
+      q.text=q.heading;q.heading=''
+    }
+
+    // Set default heading for typed questions
+    if(!q.heading&&q.type!=='regular'){
+      const lang=_qpCurrent?.language||'english'
+      const dh=QP_DEFAULT_HEADINGS[lang]||QP_DEFAULT_HEADINGS.english
+      if(dh[q.type])q.heading=dh[q.type]
+    }
+
+    // Equal marks distribution
+    if(q.marks_mode==='equal'&&q.subparts.length&&q.marks){
+      const per=Math.round(q.marks/q.subparts.length*100)/100
+      q.subparts.forEach(sp=>{if(!sp.marks)sp.marks=per})
+    }
+
+    // Individual marks: compute total if missing
+    if(q.marks_mode==='individual'&&q.subparts.length){
+      const total=q.subparts.reduce((s,sp)=>s+(parseFloat(sp.marks)||0),0)
+      if(total>0&&!q.marks)q.marks=total
+    }
+
+    // MCQ: ensure 4 option slots per subpart
+    if(q.type==='mcq'){
+      q.subparts.forEach(sp=>{
+        while(sp.options.length<4)sp.options.push({text:''})
+      })
+    }
+
+    // Match: ensure at least one pair
+    if(q.type==='match'&&(!q.match_pairs||!q.match_pairs.length))q.match_pairs=[{col_a:'',col_b:''}]
+    if(q.type!=='match')delete q.match_pairs
+  })
+
+  return{sections,questions}
+}
+
+function qpOpenPasteModal(){
+  let modal=document.getElementById('qpPasteModal')
+  if(!modal){
+    modal=document.createElement('div')
+    modal.id='qpPasteModal'
+    modal.style.cssText='position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px'
+    modal.innerHTML='<div style="background:var(--bg,#fff);border-radius:12px;width:100%;max-width:700px;max-height:90vh;display:flex;flex-direction:column;box-shadow:0 8px 32px rgba(0,0,0,.2)">'
+      +'<div style="padding:16px 20px;border-bottom:1px solid var(--line,#e5e7eb);display:flex;align-items:center;justify-content:space-between">'
+      +'<h3 style="margin:0;font-size:15px;font-weight:700">Paste Question Paper</h3>'
+      +'<button onclick="qpClosePasteModal()" style="background:none;border:none;font-size:20px;cursor:pointer;color:var(--ink-soft,#666);padding:0 4px">&times;</button>'
+      +'</div>'
+      +'<div style="padding:16px 20px;overflow-y:auto;flex:1">'
+      +'<p style="font-size:12px;color:var(--ink-soft,#666);margin:0 0 10px">Paste AI-generated text below. The parser recognizes sections (SECTION A), questions (Q1.), subparts (i), (ii), MCQ options (a), (b), marks [5] or [1&times;5=5], match pairs (text | text), and attempt-any notes.</p>'
+      +'<textarea id="qpPasteText" style="width:100%;min-height:300px;font-size:12.5px;font-family:var(--mono,monospace);padding:12px;border:1.5px solid var(--line,#d1d5db);border-radius:8px;resize:vertical;background:var(--lav-50,#f8f8ff)" placeholder="SECTION A\n\nQ1. Choose the correct option: [1×5=5]\n(i) The capital of India is:\n(a) Mumbai (b) Delhi (c) Chennai (d) Kolkata\n..."></textarea>'
+      +'<div id="qpPasteError" style="color:var(--red,#ef4444);font-size:12px;margin-top:6px;display:none"></div>'
+      +'</div>'
+      +'<div style="padding:12px 20px;border-top:1px solid var(--line,#e5e7eb);display:flex;gap:8px;justify-content:flex-end">'
+      +'<button class="btn btn-soft" onclick="qpClosePasteModal()">Cancel</button>'
+      +'<button class="btn btn-dark" onclick="qpDoPaste()">Parse &amp; Load</button>'
+      +'</div>'
+      +'</div>'
+    document.body.appendChild(modal)
+  }
+  modal.style.display='flex'
+  const ta=document.getElementById('qpPasteText')
+  if(ta){ta.value='';ta.focus()}
+  document.getElementById('qpPasteError').style.display='none'
+}
+
+function qpClosePasteModal(){
+  const modal=document.getElementById('qpPasteModal')
+  if(modal)modal.style.display='none'
+}
+
+function qpDoPaste(){
+  const ta=document.getElementById('qpPasteText')
+  const errEl=document.getElementById('qpPasteError')
+  const text=(ta?.value||'').trim()
+  if(!text){errEl.textContent='Paste some text first.';errEl.style.display='block';return}
+
+  const result=qpParseText(text)
+  if(!result.questions.length){errEl.textContent='No questions found. Make sure lines start with Q1. or 1. etc.';errEl.style.display='block';return}
+
+  const ct=_qpCurrent.content
+  const hasExisting=ct.sections.length||ct.questions.length
+  if(hasExisting&&!confirm('This will replace existing sections and questions. Continue?'))return
+
+  ct.sections=result.sections
+  ct.questions=result.questions
+  _qpDirty=true
+  qpClosePasteModal()
+  renderQPBuilder()
+  qpUpdateMarks()
+  toast(result.questions.length+' questions parsed'+(result.sections.length?' across '+result.sections.length+' sections':''),'success')
 }
 
 // ── Preview ──
