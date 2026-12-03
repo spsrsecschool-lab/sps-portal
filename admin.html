@@ -4668,17 +4668,33 @@ async function openProfile(enrollId){
   const fb=$('pm_flag_btn')
   if(fb){if(s?.flagged){fb.textContent='Resolve Flag';fb.onclick=()=>toggleStudentFlag(s.student_id,false)}else{fb.textContent='Flag Profile';fb.onclick=()=>openFlagModal()}}
 }
-// Show siblings of a student (same family_code + same father) as clickable chips.
+// Show siblings of a student (same family_code) as clickable chips.
+// Auto-syncs father name from the eldest sibling (highest class sort_order).
 async function renderSiblings(containerId, s, selfEnrollmentId){
   const el=$(containerId); if(!el)return
   const fc=s?.family_code; if(!fc){el.innerHTML='';return}
-  const norm=x=>String(x||'').trim().toLowerCase().replace(/\s+/g,'')
   const{data:sibs}=await sb.from('student_enrollments')
-    .select('enrollment_id,roll_no,students!inner(student_id,full_name,father_name,family_code),classes(name),class_sections(name)')
+    .select('enrollment_id,roll_no,students!inner(student_id,full_name,father_name,family_code),classes(name,sort_order),class_sections(name)')
     .eq('session_id',SESS?.session_id||'').eq('relieved',false)
     .eq('students.family_code',fc)
-  const list=(sibs||[]).filter(x=>x.enrollment_id!==selfEnrollmentId && norm(x.students?.father_name)===norm(s?.father_name))
+  if(!sibs?.length)return
+
+  // Find the current student's row from the full result (includes self)
+  const selfRow=sibs.find(x=>x.enrollment_id===selfEnrollmentId)
+  const list=sibs.filter(x=>x.enrollment_id!==selfEnrollmentId)
   if(!list.length){el.innerHTML='<div style="font-size:12px;color:var(--ink-faint)">No siblings in this session.</div>';return}
+
+  // Auto-sync father name from eldest sibling (highest class)
+  const eldest=sibs.sort((a,b)=>(b.classes?.sort_order||0)-(a.classes?.sort_order||0))[0]
+  const canonName=(eldest.students?.father_name||'').trim()
+  if(canonName){
+    const fixIds=sibs.filter(x=>x.students?.student_id&&(x.students.father_name||'').trim()!==canonName).map(x=>x.students.student_id)
+    if(fixIds.length){
+      await sb.from('students').update({father_name:canonName}).in('student_id',fixIds)
+      if(s&&fixIds.includes(s.student_id)){s.father_name=canonName;const fv=$('pm_fields')?.querySelector('.fv');/* profile refreshes on reopen */}
+    }
+  }
+
   el.innerHTML='<h3 style="font-size:12px;font-weight:700;text-transform:uppercase;margin-bottom:10px">Siblings ('+list.length+')</h3><div class="map-tags">'
     +list.map(x=>'<span class="map-tag" style="cursor:pointer" onclick="openProfile(\''+x.enrollment_id+'\')">'+esc(x.students?.full_name||'?')+' · '+esc((x.classes?.name||'?')+'-'+(x.class_sections?.name||'?'))+(x.roll_no?' · R'+esc(String(x.roll_no)):'')+'</span>').join('')
     +'</div>'
