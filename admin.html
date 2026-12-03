@@ -4171,6 +4171,9 @@ async function loadStaff(){
   })
   const{data:mtData}=await sb.from('mother_teacher_map').select('teacher_id').eq('session_id',SESS?.session_id||'')
   window._motherSet=new Set((mtData||[]).map(r=>r.teacher_id))
+  const{data:coordData}=await sb.from('coordinators').select('coordinator_id,teacher_id,is_active').eq('is_active',true)
+  window._coordSet=new Set((coordData||[]).filter(r=>r.teacher_id).map(r=>r.teacher_id))
+  window._coordMap={};(coordData||[]).forEach(r=>{if(r.teacher_id)window._coordMap[r.teacher_id]=r.coordinator_id})
   filterStaff(ctMap)
 }
 function filterStaff(ctMap){
@@ -4178,7 +4181,7 @@ function filterStaff(ctMap){
   const rows=(_staffRaw||[]).filter(t=>(!s||t.full_name?.toLowerCase().includes(s)||t.employee_code?.toLowerCase().includes(s))&&(!f||(f==='active'?t.is_active:!t.is_active)))
   const body=$('staffBody')
   if(!rows.length){body.innerHTML='<tr><td colspan="7"><div class="empty-state"><svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg><p>No teachers found.</p></div></td></tr>';return}
-  body.innerHTML=rows.map(t=>'<tr><td class="mono">'+esc(t.employee_code||'—')+'</td><td><span class="av-tbl">'+ini(t.full_name)+'</span>'+esc(t.full_name)+(window._motherSet?.has(t.teacher_id)?' <span class="pill pill-success" style="margin-left:6px;font-size:9px">MOTHER</span>':'')+'</td><td>'+esc(t.designation||'—')+'</td><td class="mono">'+esc(t.phone||'—')+'</td><td>'+esc((ctMap||{})[t.teacher_id]||'—')+'</td><td>'+(t.username?'<span class="pill pill-success">'+esc(t.username)+'</span>':'<span class="pill pill-warn">No Login</span>')+'</td><td><span class="pill '+(t.is_active?'pill-success':'pill-neutral')+'">'+(t.is_active?'Active':'Inactive')+'</span></td><td style="display:flex;gap:5px;flex-wrap:wrap"><button class="btn btn-soft btn-xs" onclick="openTeacherDocsModal(\''+t.teacher_id+'\',\''+esc(t.full_name)+'\')">Docs</button><button class="btn btn-indigo btn-xs" data-tid="'+t.teacher_id+'" data-name="'+esc(t.full_name)+'" data-uname="'+esc(t.username||'')+'" onclick="openSetLoginModal(this.dataset.tid,this.dataset.name,this.dataset.uname)">'+( t.username?'Change Login':'Set Login')+'</button><button class="btn btn-ghost btn-xs" onclick="editTeacher(\''+t.teacher_id+'\')">Edit</button><button class="btn btn-danger btn-xs" onclick="toggleTeacher(\''+t.teacher_id+'\','+t.is_active+')">'+(t.is_active?'Delete':'Activate')+'</button></td></tr>').join('')
+  body.innerHTML=rows.map(t=>'<tr><td class="mono">'+esc(t.employee_code||'—')+'</td><td><span class="av-tbl">'+ini(t.full_name)+'</span>'+esc(t.full_name)+(window._motherSet?.has(t.teacher_id)?' <span class="pill pill-success" style="margin-left:6px;font-size:9px">MOTHER</span>':'')+(window._coordSet?.has(t.teacher_id)?' <span class="pill" style="margin-left:6px;font-size:9px;background:#E0F2F1;color:#00796B">COORDINATOR</span>':'')+'</td><td>'+esc(t.designation||'—')+'</td><td class="mono">'+esc(t.phone||'—')+'</td><td>'+esc((ctMap||{})[t.teacher_id]||'—')+'</td><td>'+(t.username?'<span class="pill pill-success">'+esc(t.username)+'</span>':'<span class="pill pill-warn">No Login</span>')+'</td><td><span class="pill '+(t.is_active?'pill-success':'pill-neutral')+'">'+(t.is_active?'Active':'Inactive')+'</span></td><td style="display:flex;gap:5px;flex-wrap:wrap"><button class="btn btn-soft btn-xs" onclick="openTeacherDocsModal(\''+t.teacher_id+'\',\''+esc(t.full_name)+'\')">Docs</button><button class="btn btn-indigo btn-xs" data-tid="'+t.teacher_id+'" data-name="'+esc(t.full_name)+'" data-uname="'+esc(t.username||'')+'" onclick="openSetLoginModal(this.dataset.tid,this.dataset.name,this.dataset.uname)">'+( t.username?'Change Login':'Set Login')+'</button><button class="btn btn-ghost btn-xs" onclick="editTeacher(\''+t.teacher_id+'\')">Edit</button><button class="btn btn-danger btn-xs" onclick="toggleTeacher(\''+t.teacher_id+'\','+t.is_active+')">'+(t.is_active?'Delete':'Activate')+'</button></td></tr>').join('')
 }
 
 function toggleMotherFields(){
@@ -4210,15 +4213,51 @@ async function applyMotherTeacher(teacherId, isMother, classId, sectionId){
   return {error:null}
 }
 
+function toggleCoordFields(){
+  const chk=$('tc_coord'),fields=$('tc_coord_fields')
+  if(fields)fields.style.display=chk?.checked?'block':'none'
+}
+function coordClassCheckboxes(selectedIds){
+  const sel=new Set(selectedIds||[])
+  return ALL_CLASSES.filter(c=>c.is_active).map(c=>'<label style="display:inline-flex;align-items:center;gap:6px;margin:4px 10px 4px 0;font-size:13px;cursor:pointer"><input type="checkbox" class="coord-cls-chk" value="'+c.class_id+'"'+(sel.has(c.class_id)?' checked':'')+' style="width:15px;height:15px;accent-color:#00796B">'+esc(c.name)+'</label>').join('')
+}
+async function applyCoordinator(teacherId,isCoord,authUserId,teacherName){
+  if(isCoord){
+    const selIds=[...document.querySelectorAll('.coord-cls-chk:checked')].map(c=>c.value)
+    if(!selIds.length){return {error:{message:'Select at least one class for the coordinator wing'}}}
+    const existing=window._coordMap?.[teacherId]
+    if(existing){
+      await sb.from('coordinators').update({name:teacherName,is_active:true,auth_user_id:authUserId}).eq('coordinator_id',existing)
+      await sb.from('coordinator_classes').delete().eq('coordinator_id',existing)
+      const rows=selIds.map(cid=>({coordinator_id:existing,class_id:cid}))
+      const{error}=await sb.from('coordinator_classes').insert(rows)
+      return {error}
+    }else{
+      const cid='COORD-'+teacherId
+      const{error:e1}=await sb.from('coordinators').insert({coordinator_id:cid,name:teacherName,teacher_id:teacherId,auth_user_id:authUserId,is_active:true})
+      if(e1)return {error:e1}
+      const rows=selIds.map(cls=>({coordinator_id:cid,class_id:cls}))
+      const{error:e2}=await sb.from('coordinator_classes').insert(rows)
+      return {error:e2}
+    }
+  }else{
+    const existing=window._coordMap?.[teacherId]
+    if(existing){
+      await sb.from('coordinator_classes').delete().eq('coordinator_id',existing)
+      await sb.from('coordinators').update({is_active:false}).eq('coordinator_id',existing)
+    }
+    return {error:null}
+  }
+}
 function openAddTeacherModal(){
   openModal('Add Teacher',
-    '<div class="form-row"><div class="fg"><label>Full Name *</label><input id="tc_name"></div><div class="fg"><label>Employee Code *</label><input id="tc_code" inputmode="numeric" placeholder="e.g. 1024"></div></div><div class="form-row"><div class="fg"><label>Designation</label><input id="tc_desig"></div><div class="fg"><label>Phone</label><input id="tc_phone" inputmode="numeric"></div></div><div class="form-row"><div class="fg"><label>Username *</label><input id="tc_user" oninput="$(\'tc_email_hint\').textContent=this.value+\'@'+AUTH_EMAIL_DOMAIN+'\'"></div></div><div style="border-top:1px solid var(--line);margin-top:6px;padding-top:14px"><label style="display:flex;align-items:center;gap:9px;cursor:pointer;font-size:13px;font-weight:700"><input type="checkbox" id="tc_mother" onchange="toggleMotherFields()" style="width:16px;height:16px;accent-color:var(--ink)"> Mother teacher? <span style="font-weight:400;color:var(--ink-faint);font-size:11.5px">(owns a class, teaches all subjects)</span></label><div id="tc_mother_fields" style="display:none;margin-top:12px"><div class="form-row" style="margin-bottom:0"><div class="fg"><label>Class *</label><select id="tc_mother_class" onchange="loadMotherSections()"><option value="">Select class</option>'+ALL_CLASSES.filter(c=>c.is_active).map(c=>'<option value="'+c.class_id+'">'+esc(c.name)+'</option>').join('')+'</select></div><div class="fg"><label>Section *</label><select id="tc_mother_section"><option value="">Select class first</option></select></div></div></div></div><div style="background:var(--lav-100);border-radius:var(--radius-sm);padding:11px;font-size:12px;color:var(--ink-soft)">After saving, create auth account in Supabase Dashboard → Authentication → Users.<br>Email: <b id="tc_email_hint">&lt;username&gt;@'+AUTH_EMAIL_DOMAIN+'</b></div>',
+    '<div class="form-row"><div class="fg"><label>Full Name *</label><input id="tc_name"></div><div class="fg"><label>Employee Code *</label><input id="tc_code" inputmode="numeric" placeholder="e.g. 1024"></div></div><div class="form-row"><div class="fg"><label>Designation</label><input id="tc_desig"></div><div class="fg"><label>Phone</label><input id="tc_phone" inputmode="numeric"></div></div><div class="form-row"><div class="fg"><label>Username *</label><input id="tc_user" oninput="$(\'tc_email_hint\').textContent=this.value+\'@'+AUTH_EMAIL_DOMAIN+'\'"></div></div><div style="border-top:1px solid var(--line);margin-top:6px;padding-top:14px"><label style="display:flex;align-items:center;gap:9px;cursor:pointer;font-size:13px;font-weight:700"><input type="checkbox" id="tc_mother" onchange="toggleMotherFields()" style="width:16px;height:16px;accent-color:var(--ink)"> Mother teacher? <span style="font-weight:400;color:var(--ink-faint);font-size:11.5px">(owns a class, teaches all subjects)</span></label><div id="tc_mother_fields" style="display:none;margin-top:12px"><div class="form-row" style="margin-bottom:0"><div class="fg"><label>Class *</label><select id="tc_mother_class" onchange="loadMotherSections()"><option value="">Select class</option>'+ALL_CLASSES.filter(c=>c.is_active).map(c=>'<option value="'+c.class_id+'">'+esc(c.name)+'</option>').join('')+'</select></div><div class="fg"><label>Section *</label><select id="tc_mother_section"><option value="">Select class first</option></select></div></div></div></div><div style="border-top:1px solid var(--line);margin-top:12px;padding-top:14px"><label style="display:flex;align-items:center;gap:9px;cursor:pointer;font-size:13px;font-weight:700"><input type="checkbox" id="tc_coord" onchange="toggleCoordFields()" style="width:16px;height:16px;accent-color:#00796B"> Coordinator? <span style="font-weight:400;color:var(--ink-faint);font-size:11.5px">(can access the coordinator portal, monitor wing)</span></label><div id="tc_coord_fields" style="display:none;margin-top:12px"><div style="font-size:12px;color:var(--ink-soft);margin-bottom:8px">Assign classes to their wing:</div><div style="display:flex;flex-wrap:wrap">'+coordClassCheckboxes()+'</div></div></div><div style="background:var(--lav-100);border-radius:var(--radius-sm);padding:11px;font-size:12px;color:var(--ink-soft)">After saving, create auth account in Supabase Dashboard → Authentication → Users.<br>Email: <b id="tc_email_hint">&lt;username&gt;@'+AUTH_EMAIL_DOMAIN+'</b></div>',
     '<button class="btn btn-dark" onclick="saveTeacher()">Save Teacher</button><button class="btn btn-ghost" onclick="closeModal()">Cancel</button>')
 }
 async function editTeacher(id){
   const t=ALL_TEACHERS.find(t=>t.teacher_id===id);if(!t)return
   openModal('Edit — '+t.full_name,
-    '<input type="hidden" id="tc_id" value="'+t.teacher_id+'"><div class="form-row"><div class="fg"><label>Full Name</label><input id="tc_name" value="'+esc(t.full_name||'')+'"></div><div class="fg"><label>Employee Code</label><input id="tc_code" inputmode="numeric" value="'+esc(t.employee_code||'')+'"></div></div><div class="form-row"><div class="fg"><label>Designation</label><input id="tc_desig" value="'+esc(t.designation||'')+'"></div><div class="fg"><label>Phone</label><input id="tc_phone" inputmode="numeric" value="'+esc(t.phone||'')+'"></div></div><div class="form-row" style="margin-bottom:0"><div class="fg"><label>Base Salary (₹/month) <span style="font-weight:400;color:var(--ink-faint);font-size:11px">· admin-only, not shown to the teacher</span></label><input id="tc_salary" inputmode="numeric" placeholder="e.g. 15000" value=""></div><div class="fg"><label>Joining Date <span style="font-weight:400;color:var(--ink-faint);font-size:11px">· no absences counted before this</span></label><input type="date" id="tc_joining" value=""></div></div><div style="border-top:1px solid var(--line);margin-top:6px;padding-top:14px"><label style="display:flex;align-items:center;gap:9px;cursor:pointer;font-size:13px;font-weight:700"><input type="checkbox" id="tc_mother" onchange="toggleMotherFields()" style="width:16px;height:16px;accent-color:var(--ink)"> Mother teacher? <span style="font-weight:400;color:var(--ink-faint);font-size:11.5px">(owns a class, teaches all subjects)</span></label><div id="tc_mother_fields" style="display:none;margin-top:12px"><div class="form-row" style="margin-bottom:0"><div class="fg"><label>Class *</label><select id="tc_mother_class" onchange="loadMotherSections()"><option value="">Select class</option>'+ALL_CLASSES.filter(c=>c.is_active).map(c=>'<option value="'+c.class_id+'">'+esc(c.name)+'</option>').join('')+'</select></div><div class="fg"><label>Section *</label><select id="tc_mother_section"><option value="">Select class first</option></select></div></div></div></div>',
+    '<input type="hidden" id="tc_id" value="'+t.teacher_id+'"><div class="form-row"><div class="fg"><label>Full Name</label><input id="tc_name" value="'+esc(t.full_name||'')+'"></div><div class="fg"><label>Employee Code</label><input id="tc_code" inputmode="numeric" value="'+esc(t.employee_code||'')+'"></div></div><div class="form-row"><div class="fg"><label>Designation</label><input id="tc_desig" value="'+esc(t.designation||'')+'"></div><div class="fg"><label>Phone</label><input id="tc_phone" inputmode="numeric" value="'+esc(t.phone||'')+'"></div></div><div class="form-row" style="margin-bottom:0"><div class="fg"><label>Base Salary (₹/month) <span style="font-weight:400;color:var(--ink-faint);font-size:11px">· admin-only, not shown to the teacher</span></label><input id="tc_salary" inputmode="numeric" placeholder="e.g. 15000" value=""></div><div class="fg"><label>Joining Date <span style="font-weight:400;color:var(--ink-faint);font-size:11px">· no absences counted before this</span></label><input type="date" id="tc_joining" value=""></div></div><div style="border-top:1px solid var(--line);margin-top:6px;padding-top:14px"><label style="display:flex;align-items:center;gap:9px;cursor:pointer;font-size:13px;font-weight:700"><input type="checkbox" id="tc_mother" onchange="toggleMotherFields()" style="width:16px;height:16px;accent-color:var(--ink)"> Mother teacher? <span style="font-weight:400;color:var(--ink-faint);font-size:11.5px">(owns a class, teaches all subjects)</span></label><div id="tc_mother_fields" style="display:none;margin-top:12px"><div class="form-row" style="margin-bottom:0"><div class="fg"><label>Class *</label><select id="tc_mother_class" onchange="loadMotherSections()"><option value="">Select class</option>'+ALL_CLASSES.filter(c=>c.is_active).map(c=>'<option value="'+c.class_id+'">'+esc(c.name)+'</option>').join('')+'</select></div><div class="fg"><label>Section *</label><select id="tc_mother_section"><option value="">Select class first</option></select></div></div></div></div><div style="border-top:1px solid var(--line);margin-top:12px;padding-top:14px"><label style="display:flex;align-items:center;gap:9px;cursor:pointer;font-size:13px;font-weight:700"><input type="checkbox" id="tc_coord" onchange="toggleCoordFields()" style="width:16px;height:16px;accent-color:#00796B"> Coordinator? <span style="font-weight:400;color:var(--ink-faint);font-size:11.5px">(can access the coordinator portal, monitor wing)</span></label><div id="tc_coord_fields" style="display:none;margin-top:12px"><div style="font-size:12px;color:var(--ink-soft);margin-bottom:8px">Assign classes to their wing:</div><div style="display:flex;flex-wrap:wrap" id="tc_coord_classes"></div></div></div>',
     '<button class="btn btn-dark" onclick="updateTeacher()">Save</button><button class="btn btn-ghost" onclick="closeModal()">Cancel</button>')
 
   // Fetch base salary directly (not carried in the lightweight teacher list).
@@ -4233,6 +4272,20 @@ async function editTeacher(id){
     await loadMotherSections()
     const sec=$('tc_mother_section');if(sec)sec.value=mm.section_id
   }
+
+  // Pre-fill coordinator status
+  const coordId=window._coordMap?.[id]
+  if(coordId){
+    const chk=$('tc_coord');if(chk)chk.checked=true
+    toggleCoordFields()
+    const{data:cc}=await sb.from('coordinator_classes').select('class_id').eq('coordinator_id',coordId)
+    const selIds=new Set((cc||[]).map(r=>r.class_id))
+    const wrap=$('tc_coord_classes')
+    if(wrap)wrap.innerHTML=coordClassCheckboxes(selIds)
+  }else{
+    const wrap=$('tc_coord_classes')
+    if(wrap)wrap.innerHTML=coordClassCheckboxes()
+  }
 }
 async function saveTeacher(){const name=$('tc_name')?.value?.trim(),code=$('tc_code')?.value?.trim(),user=$('tc_user')?.value?.trim();if(!name||!code||!user){toast('Name, code and username required','error');return};const{error}=await sb.from('teachers').insert({teacher_id:code,employee_code:code,full_name:name,designation:$('tc_desig')?.value?.trim()||null,phone:$('tc_phone')?.value?.trim()||null,username:user,is_active:true});if(error){toast('Failed: '+error.message,'error');return};// Apply mother teacher mapping if checked
   const isMother=$('tc_mother')?.checked
@@ -4242,6 +4295,11 @@ async function saveTeacher(){const name=$('tc_name')?.value?.trim(),code=$('tc_c
     const{error:me}=await applyMotherTeacher(code,true,mc,ms)
     if(me){toast('Teacher saved but mother mapping failed: '+me.message,'error');closeModal();await loadGlobals();loadStaff();return}
   }
+  const isCoord=$('tc_coord')?.checked
+  if(isCoord){
+    const{error:ce}=await applyCoordinator(code,true,null,name)
+    if(ce){toast('Teacher saved but coordinator setup failed: '+ce.message,'error');closeModal();await loadGlobals();loadStaff();return}
+  }
   toast('Teacher saved — create Supabase auth account now','success');closeModal();await loadGlobals();loadStaff()}
 async function updateTeacher(){const id=$('tc_id')?.value;const salRaw=$('tc_salary')?.value?.trim();const base_salary=salRaw===''||salRaw==null?0:(parseFloat(salRaw)||0);const joining_date=$('tc_joining')?.value||null;const{error}=await sb.from('teachers').update({full_name:$('tc_name')?.value?.trim(),employee_code:$('tc_code')?.value?.trim(),designation:$('tc_desig')?.value?.trim()||null,phone:$('tc_phone')?.value?.trim()||null,base_salary,joining_date}).eq('teacher_id',id);if(error){toast('Failed: '+error.message,'error');return}
   // Apply mother teacher mapping
@@ -4250,6 +4308,10 @@ async function updateTeacher(){const id=$('tc_id')?.value;const salRaw=$('tc_sal
   if(isMother&&(!mc||!ms)){toast('Select class and section for mother teacher','error');return}
   const{error:me}=await applyMotherTeacher(id,isMother,mc,ms)
   if(me){toast('Updated but mother mapping failed: '+me.message,'error');closeModal();await loadGlobals();loadStaff();return}
+  const isCoord=$('tc_coord')?.checked
+  const{data:tAuth}=await sb.from('teachers').select('auth_user_id').eq('teacher_id',id).maybeSingle()
+  const{error:ce}=await applyCoordinator(id,isCoord,tAuth?.auth_user_id||null,$('tc_name')?.value?.trim())
+  if(ce){toast('Updated but coordinator setup failed: '+ce.message,'error');closeModal();await loadGlobals();loadStaff();return}
   toast('Updated','success');closeModal();await loadGlobals();loadStaff()}
 async function toggleTeacher(id,active){
   if(!active){
@@ -4278,6 +4340,8 @@ async function toggleTeacher(id,active){
         await sb.from('messages').delete().eq('recipient_id',id).eq('sender_type','admin')
         await sb.from('push_subscriptions').delete().eq('user_id',id)
         await sb.from('coordinator_reminders').delete().eq('teacher_id',id)
+        const coordId=window._coordMap?.[id]
+        if(coordId){await sb.from('coordinator_classes').delete().eq('coordinator_id',coordId);await sb.from('coordinators').delete().eq('coordinator_id',coordId)}
         await sb.from('staff_off_days').delete().eq('teacher_id',id)
         await sb.from('access_requests').delete().eq('teacher_id',id)
         await sb.from('adjustments').delete().eq('teacher_id',id)
@@ -12391,6 +12455,8 @@ async function setTeacherLogin(teacherId, oldUsername){
     // Save to DB
     const{error:dbErr}=await sb.from('teachers').update({username,auth_user_id:authUserId}).eq('teacher_id',teacherId)
     if(dbErr){toast('DB save failed: '+dbErr.message,'error');return}
+    // Sync auth_user_id to coordinator record if this teacher is a coordinator
+    try{await sb.from('coordinators').update({auth_user_id:authUserId}).eq('teacher_id',teacherId)}catch(e){}
 
     toast('Done ✓ Login set for '+email,'success')
     closeModal();loadStaff()
