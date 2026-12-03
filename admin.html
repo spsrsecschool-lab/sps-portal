@@ -15211,6 +15211,7 @@ function qpParseText(text){
   const lines=text.split('\n')
   const sections=[],questions=[]
   let curSec=null,curQ=null,curSp=null,secOrder=0
+  const meta={language:null,max_marks:null,time:null}
 
   // Hindi number words → digits for attempt-any
   const _hindiNum=w=>{const m={'एक':1,'दो':2,'तीन':3,'चार':4,'पाँच':5,'पांच':5,'छह':6,'छ:':6,'सात':7,'आठ':8,'नौ':9,'दस':10};return m[w]||parseInt(w)||0}
@@ -15218,6 +15219,16 @@ function qpParseText(text){
   for(let i=0;i<lines.length;i++){
     let line=lines[i].trim()
     if(!line)continue
+
+    // Metadata lines at top: Language, Maximum Marks, Time
+    if(!curQ&&!curSec){
+      const langM=line.match(/^language\s*:\s*(.+)$/i)
+      if(langM){meta.language=langM[1].trim().toLowerCase();continue}
+      const mmM=line.match(/^(?:maximum\s+marks|max\.?\s*marks|m\.?\s*m\.?)\s*[:=]\s*(\d+)/i)
+      if(mmM){meta.max_marks=parseInt(mmM[1]);continue}
+      const timeM=line.match(/^time\s*:\s*(.+)$/i)
+      if(timeM){meta.time=timeM[1].trim();continue}
+    }
 
     // SECTION header: SECTION X / खण्ड / खंड / standalone Hindi section words
     const secM=line.match(/^(?:SECTION|खण्ड|खंड)\s+(.+)$/i)
@@ -15443,7 +15454,7 @@ function qpParseText(text){
     if(q.type!=='match')delete q.match_pairs
   })
 
-  return{sections,questions}
+  return{sections,questions,meta}
 }
 
 function qpOpenPasteModal(){
@@ -15495,6 +15506,33 @@ function qpDoPaste(){
 
   ct.sections=result.sections
   ct.questions=result.questions
+
+  // Apply metadata from parsed text
+  if(result.meta.language){
+    _qpCurrent.language=result.meta.language
+    const langSel=document.getElementById('qp_lang')
+    if(langSel)langSel.value=result.meta.language
+  }
+  if(result.meta.max_marks){
+    _qpCurrent.max_marks=result.meta.max_marks
+    const mmInp=document.getElementById('qp_maxmarks')
+    if(mmInp)mmInp.value=result.meta.max_marks
+  }
+  if(result.meta.time){
+    // Parse time string: "2 Hours" → 120 minutes, "1.5 Hours" → 90, "90 Minutes" → 90
+    let mins=0
+    const hM=result.meta.time.match(/(\d+(?:\.\d+)?)\s*(?:hours?|hrs?|घंटे?|घण्टे?)/i)
+    const mM=result.meta.time.match(/(\d+)\s*(?:minutes?|mins?|मिनट)/i)
+    if(hM)mins+=parseFloat(hM[1])*60
+    if(mM)mins+=parseInt(mM[1])
+    if(!mins){const n=parseInt(result.meta.time);if(n>0)mins=n}
+    if(mins){
+      _qpCurrent.time_minutes=mins
+      const timeInp=document.getElementById('qp_time')
+      if(timeInp)timeInp.value=mins
+    }
+  }
+
   _qpDirty=true
   qpClosePasteModal()
   renderQPBuilder()
