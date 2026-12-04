@@ -631,14 +631,17 @@ function addUnavailable(){
   if(_subActiveTeacher&&$('subSheet')&&$('subSheet').innerHTML.trim())loadSubstitutionSheet(_subActiveTeacher)
 }
 async function removeUnavailable(tid){
-  const date=$('sub_date')?.value;const m=getUnavailable(date);delete m[tid];setUnavailable(date,m)
-  if(_subActiveTeacher===tid){_subActiveTeacher=null;$('subSheet').innerHTML='';$('subSaveRow').style.display='none'}
-  renderUnavailable()
-  if(date){
+  const date=$('sub_date')?.value
+  const{data:hasSubs}=date?await sb.from('substitutions').select('entry_id').eq('date',date).eq('absent_teacher_id',tid).limit(1):Promise.resolve({data:[]})
+  if(hasSubs?.length){
+    const t=ALL_TEACHERS.find(x=>x.teacher_id===tid)
+    if(!confirm('Delete all saved substitutions for '+(t?.full_name||'this teacher')+' on this date?'))return
     const{error}=await sb.from('substitutions').delete().eq('date',date).eq('absent_teacher_id',tid)
-    if(error)toast('Could not remove substitutions: '+error.message,'error')
-    else loadSubSummary()
+    if(error){toast('Could not remove substitutions: '+error.message,'error');return}
   }
+  const m=getUnavailable(date);delete m[tid];setUnavailable(date,m)
+  if(_subActiveTeacher===tid){_subActiveTeacher=null;$('subSheet').innerHTML='';$('subSaveRow').style.display='none'}
+  renderUnavailable();loadSubSummary()
   if(_subActiveTeacher&&$('subSheet')&&$('subSheet').innerHTML.trim())loadSubstitutionSheet(_subActiveTeacher)
 }
 function renderUnavailable(){
@@ -662,7 +665,20 @@ function renderUnavailable(){
   }).join('')
 }
 function loadSubForTeacher(tid){_subActiveTeacher=tid;renderUnavailable();loadSubstitutionSheet(tid)}
-function onSubDateChange(){_subActiveTeacher=null;$('subSheet').innerHTML='';$('subSaveRow').style.display='none';renderUnavailable();loadSubSummary()}
+async function onSubDateChange(){
+  _subActiveTeacher=null;$('subSheet').innerHTML='';$('subSaveRow').style.display='none'
+  const date=$('sub_date')?.value
+  if(date){
+    const{data:subs}=await sb.from('substitutions').select('absent_teacher_id').eq('date',date)
+    if(subs?.length){
+      const m=getUnavailable(date)
+      const absentIds=[...new Set(subs.map(s=>s.absent_teacher_id))]
+      absentIds.forEach(tid=>{if(!m[tid])m[tid]={type:'all',time:null}})
+      setUnavailable(date,m)
+    }
+  }
+  renderUnavailable();loadSubSummary()
+}
 
 function _availForSlot(tid,unavMap,startHHMM){
   const u=unavMap[tid];if(!u)return true

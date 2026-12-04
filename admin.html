@@ -11874,10 +11874,20 @@ function loadSubForTeacher(tid){
   renderUnavailable();
   loadSubstitutionSheet(tid);
 }
-function onSubDateChange(){
+async function onSubDateChange(){
   _subActiveTeacher=null;
   const el=$('subSheet');if(el)el.innerHTML='';
   const sr=$('subSaveRow');if(sr)sr.style.display='none';
+  const date=$('sub_date')?.value;
+  if(date){
+    const{data:subs}=await sb.from('substitutions').select('absent_teacher_id').eq('date',date);
+    if(subs?.length){
+      const m=getUnavailable(date);
+      const absentIds=[...new Set(subs.map(s=>s.absent_teacher_id))];
+      absentIds.forEach(tid=>{if(!m[tid])m[tid]={type:'all',time:null}});
+      setUnavailable(date,m);
+    }
+  }
   renderUnavailable();
   loadSubSummary();
 }
