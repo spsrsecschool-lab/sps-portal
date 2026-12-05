@@ -2851,6 +2851,7 @@ function _blBuildBundles(fCode, fam){
 
   const bundles=[];
   const priorAllocs={};
+  let runningPrevBal=getFamilyPrevBalance(fCode);
 
   for(const date of Object.keys(byDate).sort()){
     const dateEntries=byDate[date];
@@ -2891,22 +2892,27 @@ function _blBuildBundles(fCode, fam){
 
     cashEntered=Math.round(cashEntered*100)/100;
     totalAlloced=Math.round(totalAlloced*100)/100;
-    const shortfall=Math.round((totalAlloced-cashEntered)*100)/100;
-    if(shortfall>0){
-      const eldest=getEldestOfFamily(fCode)||fam.sibs[0];
-      allocs.push({enrollment_id:eldest.enrollment_id,name:eldest.name,cls:eldest.cls,head:HEAD_PREV,amount:shortfall,payment_date:date,source:'shortfall'});
-    } else if(shortfall<0){
-      const eldest=getEldestOfFamily(fCode)||fam.sibs[0];
-      allocs.push({enrollment_id:eldest.enrollment_id,name:eldest.name,cls:eldest.cls,head:HEAD_PREV,amount:Math.abs(shortfall),payment_date:date,source:'overflow'});
+    const diff=Math.round((totalAlloced-cashEntered)*100)/100;
+    const eldest=getEldestOfFamily(fCode)||fam.sibs[0];
+    if(diff>0){
+      allocs.push({enrollment_id:eldest.enrollment_id,name:eldest.name,cls:eldest.cls,head:HEAD_PREV,amount:diff,payment_date:date,source:'shortfall'});
+      runningPrevBal+=diff;
+    } else if(diff<0){
+      const excess=Math.abs(diff);
+      const payDown=Math.min(excess,Math.max(0,runningPrevBal));
+      if(payDown>0){
+        allocs.push({enrollment_id:eldest.enrollment_id,name:eldest.name,cls:eldest.cls,head:HEAD_PREV,amount:payDown,payment_date:date,source:'prevbal_payment'});
+        runningPrevBal-=payDown;
+      }
     }
 
     for(const a of allocs){
-      if(a.source==='shortfall'||a.source==='overflow') continue;
+      if(a.source==='shortfall'||a.source==='prevbal_payment') continue;
       if(!priorAllocs[a.enrollment_id]) priorAllocs[a.enrollment_id]={};
       priorAllocs[a.enrollment_id][a.head]=(priorAllocs[a.enrollment_id][a.head]||0)+a.amount;
     }
 
-    if(allocs.length) bundles.push({date,allocs,cashEntered,total:totalAlloced,shortfall:shortfall>0?shortfall:0});
+    if(allocs.length) bundles.push({date,allocs,cashEntered,total:totalAlloced,shortfall:diff>0?diff:0});
   }
   return bundles;
 }
@@ -2978,10 +2984,10 @@ function _showAllocPreview(){
       const headTotal=items.reduce((s,a)=>s+a.amount,0);
       const isPrev=head===HEAD_PREV;
       const isShortfall=isPrev&&items.some(a=>a.source==='shortfall');
-      const isOverflow=isPrev&&items.some(a=>a.source==='overflow');
-      const label=isPrev?'Shortfall → Arrears':MONTHS.includes(head)?head:head;
-      const tagColor=isPrev?'var(--yellow)':'var(--green)';
-      const tagLabel=isPrev?(isShortfall?'arrears':'excess'):'dues';
+      const isPrevPayment=isPrev&&items.some(a=>a.source==='prevbal_payment');
+      const label=isShortfall?'Shortfall → Arrears':isPrevPayment?'Prev Balance':MONTHS.includes(head)?head:head;
+      const tagColor=isShortfall?'var(--yellow)':'var(--green)';
+      const tagLabel=isShortfall?'arrears':isPrevPayment?'payment':'dues';
 
       html+=`<div style="margin-bottom:6px;padding:6px 10px;border-radius:6px;border-left:3px solid ${tagColor}">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
@@ -3053,7 +3059,7 @@ async function _confirmAllocSave(){
       const regularAllocs=bundle.allocs.filter(a=>a.head!==HEAD_PREV);
 
       const dbAllocs=regularAllocs.map(a=>({payment_id:bundleID,enrollment_id:a.enrollment_id,head:a.head,amount:Math.round(a.amount*100)/100,payment_date:a.payment_date}));
-      prevAllocs.forEach(a=>{
+      prevAllocs.filter(a=>a.source==='prevbal_payment').forEach(a=>{
         dbAllocs.push({payment_id:bundleID,enrollment_id:a.enrollment_id,head:HEAD_PREV,amount:Math.round(a.amount*100)/100,payment_date:a.payment_date});
       });
 
@@ -3074,8 +3080,8 @@ async function _confirmAllocSave(){
           const cur=stu?(parseFloat(stu.prevBalance)||0):0;
           await setPrevBalance(pa.enrollment_id,cur+amt);
           await addLedgerEntry(pa.enrollment_id, bundle.date, `Backlog shortfall: cash ${fmtINR(bundle.cashEntered)}, dues ${fmtINR(bundle.total)}, arrears ${fmtINR(amt)}`, amt, bundleID);
-        } else {
-          await addLedgerEntry(pa.enrollment_id, bundle.date, 'Backlog excess to Prev Balance', -amt, bundleID);
+        } else if(pa.source==='prevbal_payment'){
+          await addLedgerEntry(pa.enrollment_id, bundle.date, `Backlog prev balance payment: cash ${fmtINR(bundle.cashEntered)}, dues ${fmtINR(bundle.total)}, paid ${fmtINR(amt)} toward arrears`, -amt, bundleID);
         }
       }
     }
