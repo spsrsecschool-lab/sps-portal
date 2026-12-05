@@ -2751,7 +2751,8 @@ function renderBacklog(){
   if(!families.length){container.innerHTML='<p class="text-muted" style="padding:16px">No families found.</p>';saveEl.style.display='none';return}
 
   families.forEach(f=>{
-    if(!blData[f.code])blData[f.code]={annual:0};
+    if(!blData[f.code])blData[f.code]={annual:0,_dates:{}};
+    if(!blData[f.code]._dates) blData[f.code]._dates={};
     MONTHS.forEach(m=>{if(blData[f.code][m]===undefined)blData[f.code][m]=0});
   });
 
@@ -2773,7 +2774,8 @@ function renderBacklog(){
       const famDueThisMonth=f.sibs.reduce((s,stu)=>{const mt=monthlyTuitionForMonth(stu,mi),wv=getWaivedAmount(stu,m);return s+Math.max(0,mt-wv-getMonthPayments(stu.enrollment_id,m).reduce((t,p)=>t+(p.tuition||0),0))},0);
       const famPaid=f.sibs.reduce((s,stu)=>s+getMonthPayments(stu.enrollment_id,m).reduce((t,p)=>t+(p.tuition||0),0),0);
       const bg=famPaid>0&&famDueThisMonth<=0?'background:rgba(0,200,100,.08);':'';
-      return `<td style="padding:2px 3px;${bg}"><input type="number" inputmode="numeric" data-fc="${esc(f.code)}" data-col="${m}" value="${d[m]||''}" placeholder="${famDueThisMonth||''}" oninput="blUpd(this)" style="width:64px;text-align:right;font-size:11px" title="Due: ${fmtINR(famDueThisMonth)}"></td>`;
+      const cellDate=(d._dates&&d._dates[m])||blMonthDates[m]||'';
+      return `<td style="padding:2px 3px;${bg}"><div style="display:flex;flex-direction:column;gap:1px;align-items:center"><input type="number" inputmode="numeric" data-fc="${esc(f.code)}" data-col="${m}" value="${d[m]||''}" placeholder="${famDueThisMonth||''}" oninput="blUpd(this)" style="width:64px;text-align:right;font-size:11px" title="Due: ${fmtINR(famDueThisMonth)}"><input type="date" data-fc="${esc(f.code)}" data-col="${m}" data-role="date" value="${cellDate}" onchange="blUpdDate(this)" style="width:68px;font-size:7px;padding:0 1px;border:1px solid var(--border);border-radius:3px;color:var(--muted)"></div></td>`;
     }).join('');
     return `<tr data-fc="${esc(f.code)}">
       <td class="sticky" style="padding:4px 6px;vertical-align:middle"><a onclick="showBacklogFamily('${esc(f.code)}')" style="color:var(--accent);cursor:pointer;font-weight:700;font-size:11px;text-decoration:none" title="Click to edit fee settings">${esc(f.code)}</a></td>
@@ -2816,6 +2818,13 @@ function blUpd(el){
   _blUpdateSummary();
 }
 
+function blUpdDate(el){
+  const fc=el.dataset.fc, col=el.dataset.col;
+  if(!blData[fc])return;
+  if(!blData[fc]._dates) blData[fc]._dates={};
+  blData[fc]._dates[col]=el.value;
+}
+
 
 let _blPendingAllocs=null;
 
@@ -2832,7 +2841,7 @@ function _blComputeFamilyMonthDue(fam, monthIdx){
 function _blBuildBundles(fCode, fam){
   const d=blData[fCode]; if(!d) return [];
   let entries=[];
-  MONTHS.forEach(m=>{if(d[m]>0) entries.push({month:m,amount:d[m],date:blMonthDates[m]||today()})});
+  MONTHS.forEach(m=>{if(d[m]>0) entries.push({month:m,amount:d[m],date:(d._dates&&d._dates[m])||blMonthDates[m]||today()})});
   if(d.annual>0) entries.push({month:HEAD_ANNUAL,amount:d.annual,date:entries.length?entries[0].date:today()});
   if(!entries.length) return [];
 
@@ -2968,9 +2977,10 @@ function _showAllocPreview(){
       const headTotal=items.reduce((s,a)=>s+a.amount,0);
       const isPrev=head===HEAD_PREV;
       const isBackfill=items[0].source==='backfill';
+      const hasShortfall=isPrev&&items.some(a=>a.source==='shortfall');
       const label=isPrev?'Prev Balance':MONTHS.includes(head)?head:head;
       const tagColor=isPrev?'var(--yellow)':isBackfill?'var(--blue)':'var(--green)';
-      const tagLabel=isPrev?'overflow':isBackfill?'backfill':'entered';
+      const tagLabel=isPrev?(hasShortfall?'shortfall':'overflow'):isBackfill?'backfill':'entered';
 
       html+=`<div style="margin-bottom:6px;padding:6px 10px;border-radius:6px;border-left:3px solid ${tagColor}">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
@@ -3082,7 +3092,12 @@ async function _confirmAllocSave(){
       if(e2){await sb.from('payments').delete().eq('payment_id',bundleID);throw e2}
 
       for(const pa of prevAllocs){
-        await addLedgerEntry(pa.enrollment_id, bundle.date, 'Backlog overflow', -Math.round(pa.amount*100)/100, bundleID);
+        let ledgerSource='Backlog excess to Prev Balance';
+        if(pa.source==='shortfall'){
+          const sfIdx=shortfallOps.findIndex(o=>o.eid===pa.enrollment_id&&o.date===bundle.date&&Math.abs(o.amt-pa.amount)<0.01);
+          if(sfIdx>=0){ledgerSource=shortfallOps[sfIdx].source;shortfallOps.splice(sfIdx,1)}
+        }
+        await addLedgerEntry(pa.enrollment_id, bundle.date, ledgerSource, -Math.round(pa.amount*100)/100, bundleID);
       }
     }
 
