@@ -2847,6 +2847,7 @@ function _blBuildBundles(fCode, fam){
     const dateEntries=byDate[date];
     const allocs=[];
     let prevBalAmt=0;
+    const bundle_shortfalls=[];
 
     for(const entry of dateEntries){
       if(entry.month===HEAD_ANNUAL){
@@ -2868,28 +2869,35 @@ function _blBuildBundles(fCode, fam){
 
       const mi=MONTHS.indexOf(entry.month);
       let remaining=entry.amount;
-      const thisDue=_blComputeFamilyMonthDue(fam,mi);
 
-      if(remaining<=thisDue || thisDue<=0){
-        _blAllocMonth(allocs,fam,entry.month,mi,Math.min(remaining,thisDue||remaining),date,'entered');
-        remaining-=Math.min(remaining,thisDue||remaining);
-      } else {
-        _blAllocMonth(allocs,fam,entry.month,mi,thisDue,date,'entered');
-        remaining-=thisDue;
+      const payOrder=[];
+      for(let bi=0;bi<mi;bi++){
+        const bm=MONTHS[bi];
+        if(enteredMonths.has(bm)) continue;
+        const alreadyAlloced=allBundleAllocs.filter(a=>a.head===bm).reduce((s,a)=>s+a.amount,0)
+          + allocs.filter(a=>a.head===bm).reduce((s,a)=>s+a.amount,0);
+        const bmDue=_blComputeFamilyMonthDue(fam,bi)-alreadyAlloced;
+        if(bmDue>0) payOrder.push({month:bm,mi:bi,due:bmDue,source:'backfill'});
+      }
+      const enteredDue=_blComputeFamilyMonthDue(fam,mi);
+      payOrder.push({month:entry.month,mi,due:enteredDue,source:'entered'});
 
-        for(let bi=mi-1;bi>=0&&remaining>0;bi--){
-          const bm=MONTHS[bi];
-          if(enteredMonths.has(bm)) continue;
-          const alreadyAlloced=allBundleAllocs.filter(a=>a.head===bm).reduce((s,a)=>s+a.amount,0)
-            + allocs.filter(a=>a.head===bm).reduce((s,a)=>s+a.amount,0);
-          const bmDue=_blComputeFamilyMonthDue(fam,bi)-alreadyAlloced;
-          if(bmDue<=0) continue;
-          const fill=Math.min(remaining,bmDue);
-          _blAllocMonth(allocs,fam,bm,bi,fill,date,'backfill');
-          remaining-=fill;
+      let shortfallMonth=null, shortfallAmt=0;
+      for(const slot of payOrder){
+        if(remaining<=0) break;
+        const fill=Math.min(remaining,slot.due);
+        if(fill>0) _blAllocMonth(allocs,fam,slot.month,slot.mi,fill,date,slot.source);
+        remaining-=fill;
+        if(fill<slot.due && slot.source==='entered'){
+          shortfallMonth=slot.month;
+          shortfallAmt=Math.round((slot.due-fill)*100)/100;
         }
       }
       if(remaining>0) prevBalAmt+=remaining;
+      if(shortfallMonth){
+        const fullDue=_blComputeFamilyMonthDue(fam,MONTHS.indexOf(shortfallMonth));
+        bundle_shortfalls.push({month:shortfallMonth,shortfall:shortfallAmt,due:fullDue,date});
+      }
     }
 
     if(prevBalAmt>0){
@@ -2898,7 +2906,7 @@ function _blBuildBundles(fCode, fam){
     }
 
     allBundleAllocs.push(...allocs);
-    if(allocs.length) bundles.push({date,allocs,total:allocs.reduce((s,a)=>s+a.amount,0)});
+    if(allocs.length) bundles.push({date,allocs,total:allocs.reduce((s,a)=>s+a.amount,0),shortfalls:bundle_shortfalls});
   }
   return bundles;
 }
@@ -2980,6 +2988,21 @@ function _showAllocPreview(){
       });
       html+=`</div>`;
     }
+
+    if(bundle.shortfalls&&bundle.shortfalls.length){
+      bundle.shortfalls.forEach((sf,si)=>{
+        html+=`<div style="margin-top:8px;padding:8px 10px;border-radius:6px;background:var(--bg3,#fff3cd);border:1px dashed var(--yellow)">
+          <div style="font-size:12px;margin-bottom:6px"><b>${sf.month}</b> has a shortfall of <b>${fmtINR(sf.shortfall)}</b></div>
+          <label style="display:flex;align-items:center;gap:6px;font-size:11px;cursor:pointer;margin-bottom:4px">
+            <input type="radio" name="sf_${bi}_${si}" value="partial" checked> Record as partial payment (${sf.month} paid ${fmtINR(sf.due-sf.shortfall)} of ${fmtINR(sf.due)})
+          </label>
+          <label style="display:flex;align-items:center;gap:6px;font-size:11px;cursor:pointer">
+            <input type="radio" name="sf_${bi}_${si}" value="prevbal"> Add ${fmtINR(sf.shortfall)} shortfall to Prev Balance
+          </label>
+        </div>`;
+      });
+    }
+
     html+=`</div>`;
   });
 
@@ -3000,13 +3023,24 @@ async function _confirmAllocSave(){
   const{fCode,bundles,fam}=_blPendingAllocs;
 
   let gIdx=0;
-  bundles.forEach(bundle=>{
+  bundles.forEach((bundle,bi)=>{
     bundle.allocs.forEach(a=>{
       const el=$('blAlloc_'+gIdx);
       if(el) a.amount=parseFloat(el.value)||0;
       gIdx++;
     });
     bundle.allocs=bundle.allocs.filter(a=>a.amount>0);
+
+    if(bundle.shortfalls&&bundle.shortfalls.length){
+      bundle.shortfalls.forEach((sf,si)=>{
+        const radio=document.querySelector(`input[name="sf_${bi}_${si}"]:checked`);
+        if(radio&&radio.value==='prevbal'){
+          const eldest=getEldestOfFamily(fCode)||fam.sibs[0];
+          bundle.allocs.push({enrollment_id:eldest.enrollment_id,name:eldest.name,cls:eldest.cls,head:HEAD_PREV,amount:sf.shortfall,payment_date:sf.date,source:'shortfall'});
+        }
+      });
+    }
+
     bundle.total=bundle.allocs.reduce((s,a)=>s+a.amount,0);
   });
 
