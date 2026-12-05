@@ -2918,20 +2918,19 @@ function _blAllocMonth(allocs,fam,month,mi,amount,date,source){
     const wv=getWaivedAmount(stu,month);
     const paid=getMonthPayments(stu.enrollment_id,month).reduce((s,p)=>s+(p.tuition||0),0);
     return {stu,due:Math.max(0,mt-wv-paid)};
-  }).filter(r=>r.due>0);
+  }).filter(r=>r.due>0).reverse();
 
   if(!sibDues.length){
     allocs.push({enrollment_id:fam.sibs[0].enrollment_id,name:fam.sibs[0].name,cls:fam.sibs[0].cls,head:month,amount:Math.round(amount*100)/100,payment_date:date,source});
     return;
   }
-  const totalDue=sibDues.reduce((s,r)=>s+r.due,0);
   let remaining=amount;
-  sibDues.forEach((r,i)=>{
-    const share=i<sibDues.length-1?Math.round(amount*r.due/totalDue*100)/100:Math.round(remaining*100)/100;
-    const amt=Math.min(share,remaining);
+  for(const r of sibDues){
+    const amt=Math.min(Math.round(r.due*100)/100, Math.round(remaining*100)/100);
     if(amt>0) allocs.push({enrollment_id:r.stu.enrollment_id,name:r.stu.name,cls:r.stu.cls,head:month,amount:amt,payment_date:date,source});
     remaining-=amt;
-  });
+    if(remaining<=0) break;
+  }
 }
 
 function saveBacklogRow(fCode){
