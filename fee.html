@@ -400,10 +400,14 @@
 
   <!-- BACKLOG -->
   <div class="page" id="page-backlog">
-    <div class="card" style="margin-bottom:14px"><h3>Bulk Backlog Entry — April through March</h3><p class="text-muted">Use Tab/Enter to navigate. Each month column has an amount and a payment date. Leave blank to skip. Use the <b>Save Row</b> button per student to save individually, or the bulk save button at the bottom.</p></div>
-    <div class="search-bar"><select id="backlogClass" onchange="renderBacklog()"><option value="">— Select Class —</option></select></div>
+    <div class="card" style="margin-bottom:14px"><h3>Family Backlog Entry — April through March</h3><p class="text-muted">Search for a family by name, family code, or father name. All siblings appear together. Fees entered with the <b>same date</b> across siblings are saved as <b>one family bundle</b>.</p></div>
+    <div class="search-bar" style="display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap">
+      <div class="form-group" style="flex:1;min-width:220px"><label>Search Family</label><input type="text" id="backlogSearch" placeholder="Student name, family code, or father name…" oninput="searchBacklogFamily(this.value)"></div>
+    </div>
+    <div id="backlogFamilyResults"></div>
+    <div id="backlogFamilyHeader" class="card" style="display:none;margin-bottom:14px"></div>
     <div class="backlog-grid" id="backlogContainer"></div>
-    <div id="backlogSave" style="margin-top:14px;display:none"><button class="btn btn-success" onclick="saveBacklog()">✓ Save All Backlog Entries</button></div>
+    <div id="backlogSave" style="margin-top:14px;display:none"><button class="btn btn-success" onclick="saveBacklog()">Save Family Backlog</button></div>
   </div>
 
   <!-- ADMISSION -->
@@ -1209,7 +1213,7 @@ function goTo(page,data){
   if(page==='students')  {populateCls();renderStudents();}
   if(page==='transactions'){populateTxnFilters();renderTransactions();}
   if(page==='matrix')    {populateCls();renderMatrix();}
-  if(page==='backlog')   {populateCls();renderBacklog();}
+  if(page==='backlog')   {initBacklog();}
   if(page==='admission') populateAdmissionForm();
   if(page==='readmission'){populateCls();renderReadmission();}
   if(page==='defaulters'){populateCls();renderDefaulters();}
@@ -1219,7 +1223,7 @@ function goTo(page,data){
 }
 
 function populateCls(){
-  ['matrixClass','backlogClass','stuClassFilter','defaulterClass','readmClass','a_class'].forEach(id=>{
+  ['matrixClass','stuClassFilter','defaulterClass','readmClass','a_class'].forEach(id=>{
     const el=$(id); if(!el)return;
     const cur=el.value;
     el.innerHTML = id==='a_class' ? '<option value="">Select class</option>'
@@ -2712,45 +2716,101 @@ function renderMatrix(){
 }
 
 // ══════════════════════════════════════════════
-//  BACKLOG ENTRY
+//  BACKLOG ENTRY  (family-bundle-wise)
 // ══════════════════════════════════════════════
-let backlogData={};
+let backlogData={}, backlogFamilyCode=null, backlogSiblings=[];
+
+function initBacklog(){
+  const el=$('backlogSearch');if(el)el.value='';
+  $('backlogFamilyResults').innerHTML='';
+  $('backlogFamilyHeader').style.display='none';
+  $('backlogContainer').innerHTML='';
+  $('backlogSave').style.display='none';
+  backlogFamilyCode=null;backlogSiblings=[];backlogData={};
+}
+
+function searchBacklogFamily(q){
+  const el=$('backlogFamilyResults');
+  if(!q.trim()){el.innerHTML='';return}
+  const ql=q.toLowerCase();
+  const res=students.filter(s=>
+    (s.name||'').toLowerCase().includes(ql)||
+    String(s.sno||'').includes(q)||
+    (s.phone||'').includes(q)||
+    (s.familyCode||'').toLowerCase().includes(ql)||
+    (s.father||'').toLowerCase().includes(ql)
+  );
+  const families={};
+  res.forEach(s=>{if(!s.familyCode)return;if(!families[s.familyCode])families[s.familyCode]=[];families[s.familyCode].push(s)});
+  let html='';
+  for(const fCode in families){
+    const fam=sortSiblings(students.filter(s=>s.familyCode===fCode));
+    const names=fam.map(s=>`<span style="color:var(--text)">${esc(s.name)}</span> <span class="text-muted">(${esc(s.cls)})</span>`).join(', ');
+    html+=`<div style="padding:9px 12px;cursor:pointer;border-radius:6px;border-bottom:1px solid var(--border);" onmouseover="this.style.background='var(--surface2)'" onmouseout="this.style.background=''" onclick="selectBacklogFamily('${esc(fCode)}')">
+      <div><b style="color:var(--accent)">Family ${esc(fCode)}</b> <span class="text-muted">— ${esc(fam[0].father||'')}</span></div>
+      <div style="font-size:11px;margin-top:3px;">${names}</div>
+    </div>`;
+  }
+  el.innerHTML=html?`<div class="card" style="padding:6px">${html}</div>`:'<p class="text-muted">No families found.</p>';
+}
+
+function selectBacklogFamily(fCode){
+  backlogFamilyCode=fCode;
+  backlogSiblings=sortSiblings(students.filter(s=>s.familyCode===fCode));
+  if(!backlogSiblings.length){toast('No students in this family','error');return}
+  $('backlogFamilyResults').innerHTML='';
+  $('backlogSearch').value='';
+  const hdr=$('backlogFamilyHeader');
+  hdr.style.display='block';
+  hdr.innerHTML=`<div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px">
+    <div>
+      <div style="font-size:18px;font-weight:600">Family <span style="color:var(--accent)">${esc(fCode)}</span></div>
+      <div class="text-muted" style="font-size:12px">Father: ${esc(backlogSiblings[0].father||'—')} | ${backlogSiblings.length} sibling(s)</div>
+    </div>
+    <button class="btn btn-ghost btn-sm" onclick="initBacklog()">Change Family</button>
+  </div>
+  <div style="margin-top:8px;display:flex;gap:10px;flex-wrap:wrap">${backlogSiblings.map(s=>
+    `<span style="display:inline-flex;align-items:center;gap:6px;background:var(--surface2);border:1px solid var(--border);border-radius:6px;padding:5px 10px;font-size:12px">
+      <b>${esc(s.name)}</b> <span class="text-muted">${esc(s.cls)}</span> <span class="mono text-muted">S.No ${s.sno||'—'}</span>
+    </span>`).join('')}</div>`;
+  renderBacklog();
+}
+
 function renderBacklog(){
-  const cls=$('backlogClass').value;
   const container=$('backlogContainer'), saveBtn=$('backlogSave');
-  if(!cls){container.innerHTML='';saveBtn.style.display='none';return}
-  let list=sortBySno(students.filter(s=>s.cls===cls));
-  if(!list.length){container.innerHTML='<p class="text-muted" style="padding:16px">No students in this class.</p>';saveBtn.style.display='none';return}
+  if(!backlogFamilyCode||!backlogSiblings.length){container.innerHTML='';saveBtn.style.display='none';return}
 
   backlogData={};
   const todayStr=today();
-  let hR1=`<th class="sticky" rowspan="2" style="min-width:50px">S.No</th><th class="sticky2" rowspan="2" style="min-width:180px">Student Name</th><th rowspan="2" style="min-width:100px">Prev. Balance</th><th rowspan="2" style="min-width:120px">Prev. Date</th><th rowspan="2" style="min-width:100px">Annual Paid</th><th rowspan="2" style="min-width:120px">Annual Date</th>`;
-  MONTHS.forEach(m=>{hR1+=`<th colspan="2" style="text-align:center;min-width:220px">${m}</th>`});
-  let hR2=''; MONTHS.forEach(()=>{hR2+=`<th>Amount (₹)</th><th>Date</th>`});
 
-  const rows=list.map((stu,i)=>{
+  let html='';
+  backlogSiblings.forEach((stu,si)=>{
     backlogData[stu.enrollment_id]={prevBal:0,prevDate:todayStr,annual:0,annualDate:todayStr};
     MONTHS.forEach(m=>{backlogData[stu.enrollment_id][m]={amt:0,date:todayStr}});
-    const base=i*MONTHS.length;
-    const mCells=MONTHS.map((m,mi)=>`<td style="padding:4px 6px"><input type="number" inputmode="numeric" data-eid="${stu.enrollment_id}" data-field="${m}_amt" placeholder="0" tabindex="${base+mi*2+1}" oninput="updateBacklog(this)" onkeydown="backlogRowKeydown(event,'${stu.enrollment_id}')" style="width:90px;text-align:right"></td><td style="padding:4px 6px"><input type="date" data-eid="${stu.enrollment_id}" data-field="${m}_date" value="${todayStr}" tabindex="${base+mi*2+2}" oninput="updateBacklog(this)" onkeydown="backlogRowKeydown(event,'${stu.enrollment_id}')" style="width:130px"></td>`).join('');
-    return `<tr data-row-eid="${stu.enrollment_id}">
-      <td class="sticky" style="padding:6px 12px">${snoCell(stu)}</td>
-      <td class="sticky2" style="padding:6px 12px;min-width:180px">
-        <div style="display:flex;align-items:center;gap:8px;">
-          <div style="flex:1">
-            <a onclick="openProfileModal('${stu.enrollment_id}','backlog')" style="font-weight:600;color:var(--accent);cursor:pointer;text-decoration:none;">${esc(stu.name)}</a>
-            <div class="text-muted" style="font-size:10px">${esc(stu.father||'')}</div>
-          </div>
-          <button class="backlog-save-btn" title="Save this row" onclick="saveBacklogRow('${stu.enrollment_id}')">✓</button>
-        </div>
-      </td>
-      <td style="padding:4px 6px"><input type="number" inputmode="decimal" data-eid="${stu.enrollment_id}" data-field="prevBal" placeholder="0" oninput="updateBacklog(this)" onkeydown="backlogRowKeydown(event,'${stu.enrollment_id}')" style="width:90px;text-align:right"></td>
-      <td style="padding:4px 6px"><input type="date" data-eid="${stu.enrollment_id}" data-field="prevDate" value="${todayStr}" oninput="updateBacklog(this)" style="width:130px"></td>
-      <td style="padding:4px 6px"><input type="number" inputmode="decimal" data-eid="${stu.enrollment_id}" data-field="annual" placeholder="0" oninput="updateBacklog(this)" onkeydown="backlogRowKeydown(event,'${stu.enrollment_id}')" style="width:90px;text-align:right"></td>
-      <td style="padding:4px 6px"><input type="date" data-eid="${stu.enrollment_id}" data-field="annualDate" value="${todayStr}" oninput="updateBacklog(this)" style="width:130px"></td>
-      ${mCells}</tr>`;
-  }).join('');
-  container.innerHTML=`<div class="table-wrap"><table><thead><tr>${hR1}</tr><tr>${hR2}</tr></thead><tbody>${rows}</tbody></table></div>`;
+
+    let hR1=`<th class="sticky" rowspan="2" style="min-width:50px">S.No</th><th class="sticky2" rowspan="2" style="min-width:180px">Student</th><th rowspan="2" style="min-width:100px">Prev Bal</th><th rowspan="2" style="min-width:120px">Prev Date</th><th rowspan="2" style="min-width:100px">Annual</th><th rowspan="2" style="min-width:120px">Annual Date</th>`;
+    MONTHS.forEach(m=>{hR1+=`<th colspan="2" style="text-align:center;min-width:220px">${m}</th>`});
+    let hR2='';MONTHS.forEach(()=>{hR2+=`<th>Amount</th><th>Date</th>`});
+
+    const base=si*MONTHS.length;
+    const mCells=MONTHS.map((m,mi)=>`<td style="padding:4px 6px"><input type="number" inputmode="numeric" data-eid="${stu.enrollment_id}" data-field="${m}_amt" placeholder="0" tabindex="${base+mi*2+1}" oninput="updateBacklog(this)" style="width:90px;text-align:right"></td><td style="padding:4px 6px"><input type="date" data-eid="${stu.enrollment_id}" data-field="${m}_date" value="${todayStr}" tabindex="${base+mi*2+2}" oninput="updateBacklog(this)" style="width:130px"></td>`).join('');
+
+    html+=`<div class="card" style="margin-bottom:12px;padding:12px 14px">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">
+        <div style="font-weight:700;font-size:14px;color:var(--accent)">${esc(stu.name)} <span class="text-muted" style="font-weight:400;font-size:12px">${esc(stu.cls)} | S.No ${stu.sno||'—'}</span></div>
+      </div>
+      <div class="table-wrap"><table><thead><tr>${hR1}</tr><tr>${hR2}</tr></thead><tbody>
+      <tr data-row-eid="${stu.enrollment_id}">
+        <td class="sticky" style="padding:6px 12px">${snoCell(stu)}</td>
+        <td class="sticky2" style="padding:6px 12px;min-width:180px">${esc(stu.name)}</td>
+        <td style="padding:4px 6px"><input type="number" inputmode="decimal" data-eid="${stu.enrollment_id}" data-field="prevBal" placeholder="0" oninput="updateBacklog(this)" style="width:90px;text-align:right"></td>
+        <td style="padding:4px 6px"><input type="date" data-eid="${stu.enrollment_id}" data-field="prevDate" value="${todayStr}" oninput="updateBacklog(this)" style="width:130px"></td>
+        <td style="padding:4px 6px"><input type="number" inputmode="decimal" data-eid="${stu.enrollment_id}" data-field="annual" placeholder="0" oninput="updateBacklog(this)" style="width:90px;text-align:right"></td>
+        <td style="padding:4px 6px"><input type="date" data-eid="${stu.enrollment_id}" data-field="annualDate" value="${todayStr}" oninput="updateBacklog(this)" style="width:130px"></td>
+        ${mCells}
+      </tr></tbody></table></div></div>`;
+  });
+  container.innerHTML=html;
   saveBtn.style.display='block';
 }
 
@@ -2766,87 +2826,80 @@ function updateBacklog(el){
     backlogData[eid][field]=field.endsWith('Date')?el.value:(parseFloat(el.value)||0);
   }
 }
-function backlogRowKeydown(event,eid){
-  if(event.key==='Enter'){event.preventDefault();saveBacklogRow(eid)}
-}
-
-async function _saveBacklogFor(stu,d){
-  let count=0;
-  const bundleID=await getNextBundleSeq(stu.familyCode||'F000');
-  const entries=[];
-  if(d.annual>0) entries.push({head:HEAD_ANNUAL,amount:d.annual,date:d.annualDate||today()});
-  MONTHS.forEach(m=>{const md=d[m]||{};if(md.amt>0)entries.push({head:m,amount:md.amt,date:md.date||today()})});
-  const txnCheck=entries.filter(e=>TUITION_HEADS.includes(e.head)).map(e=>({enrollment_id:stu.enrollment_id,month:e.head}));
-  if(txnCheck.length){
-    const dupes=await checkDuplicateMonths(txnCheck.map(e=>({...e,total:1})));
-    if(dupes) throw new Error('Duplicate blocked: '+dupes.join(', '));
-  }
-
-  if(entries.length){
-    const total=entries.reduce((s,e)=>s+e.amount,0);
-    const firstDate=entries[0].date;
-    const {error:e1}=await sb.from('payments').insert({
-      payment_id:bundleID, enrollment_id:null, session_id:viewSession,
-      family_code:stu.familyCode||'F000', amount:Math.round(total*100)/100,
-      payment_date:firstDate, paid_at:new Date(firstDate+'T00:00:00').toISOString(),
-      recorded_by:ME, remarks:'Backlog', allocation_strategy:'BACKLOG'
-    });
-    if(e1) throw e1;
-    const rows=entries.map(e=>({payment_id:bundleID,enrollment_id:stu.enrollment_id,head:e.head,amount:Math.round(e.amount*100)/100,payment_date:e.date}));
-    const {error:e2}=await sb.from('payment_allocations').insert(rows);
-    if(e2){await sb.from('payments').delete().eq('payment_id',bundleID);throw e2}
-    count=entries.length;
-  }
-  if(d.prevBal>0){
-    const cur=parseFloat(stu.prevBalance)||0;
-    await setPrevBalance(stu.enrollment_id,cur+d.prevBal);
-    await addLedgerEntry(stu.enrollment_id,d.prevDate||today(),'Backlog entry',d.prevBal,entries.length?bundleID:null);
-    count++;
-  }
-  return count;
-}
-
-async function saveBacklogRow(eid){
-  const stu=students.find(s=>s.enrollment_id===eid);
-  if(!stu){toast('Student not found','error');return}
-  const d=backlogData[eid];
-  if(!d){toast('No data found for this student','error');return}
-  updateStatus('saving');
-  try{
-    const count=await _saveBacklogFor(stu,d);
-    if(!count){toast('Nothing entered for this student','error');updateStatus('connected');return}
-    await log(`Backlog saved for ${stu.name} — ${count} record(s)`,'accent');
-    toast(`✓ Saved ${stu.name}: ${count} record(s)`,'success');
-    const todayStr=today();
-    backlogData[eid]={prevBal:0,prevDate:todayStr,annual:0,annualDate:todayStr};
-    MONTHS.forEach(m=>{backlogData[eid][m]={amt:0,date:todayStr}});
-    document.querySelectorAll(`input[data-eid="${eid}"]`).forEach(inp=>{
-      if(inp.type==='number')inp.value=''; else if(inp.type==='date')inp.value=todayStr;
-    });
-    await loadAll();
-    updateStatus('connected');
-  }catch(e){ updateStatus('offline'); toast('Save failed: '+(e.message||e),'error') }
-}
 
 async function saveBacklog(){
-  const cls=$('backlogClass').value;
-  const list=students.filter(s=>s.cls===cls);
-  const ok=await showConfirm('Save All Backlog Entries?',`This records every non-blank amount entered for Class ${cls}.`,[],'✓ Save All','✕ Cancel');
+  if(!backlogFamilyCode||!backlogSiblings.length){toast('No family selected','error');return}
+  const fCode=backlogFamilyCode;
+  const allEntries=[];
+  for(const stu of backlogSiblings){
+    const d=backlogData[stu.enrollment_id];if(!d)continue;
+    if(d.annual>0)allEntries.push({eid:stu.enrollment_id,head:HEAD_ANNUAL,amount:d.annual,date:d.annualDate||today()});
+    MONTHS.forEach(m=>{const md=d[m]||{};if(md.amt>0)allEntries.push({eid:stu.enrollment_id,head:m,amount:md.amt,date:md.date||today()})});
+  }
+  const prevEntries=[];
+  for(const stu of backlogSiblings){
+    const d=backlogData[stu.enrollment_id];if(!d||!(d.prevBal>0))continue;
+    prevEntries.push({eid:stu.enrollment_id,amount:d.prevBal,date:d.prevDate||today()});
+  }
+  if(!allEntries.length&&!prevEntries.length){toast('Nothing entered','error');return}
+
+  const txnCheck=allEntries.filter(e=>TUITION_HEADS.includes(e.head)).map(e=>({enrollment_id:e.eid,month:e.head}));
+  if(txnCheck.length){
+    const dupes=await checkDuplicateMonths(txnCheck.map(e=>({...e,total:1})));
+    if(dupes){toast('Duplicate blocked: '+dupes.join(', '),'error');return}
+  }
+
+  const sibNames=backlogSiblings.map(s=>s.name).join(', ');
+  const ok=await showConfirm('Save Family Backlog?',`Save backlog for Family ${fCode} (${sibNames}).\n${allEntries.length} allocation(s) + ${prevEntries.length} prev balance entries.\nFees on the same date will be bundled together.`,[],'Save','Cancel');
   if(!ok)return;
+
   updateStatus('saving');
-  let count=0;
   try{
-    for(const stu of list){
-      const d=backlogData[stu.enrollment_id];
-      if(!d)continue;
-      count+=await _saveBacklogFor(stu,d);
+    const byDate={};
+    allEntries.forEach(e=>{if(!byDate[e.date])byDate[e.date]=[];byDate[e.date].push(e)});
+
+    let count=0;
+    for(const date of Object.keys(byDate)){
+      const group=byDate[date];
+      const bundleID=await getNextBundleSeq(fCode);
+      const total=group.reduce((s,e)=>s+e.amount,0);
+      const{error:e1}=await sb.from('payments').insert({
+        payment_id:bundleID, enrollment_id:null, session_id:viewSession,
+        family_code:fCode, amount:Math.round(total*100)/100,
+        payment_date:date, paid_at:new Date(date+'T00:00:00').toISOString(),
+        recorded_by:ME, remarks:'Backlog', allocation_strategy:'BACKLOG'
+      });
+      if(e1)throw e1;
+      const rows=group.map(e=>({payment_id:bundleID,enrollment_id:e.eid,head:e.head,amount:Math.round(e.amount*100)/100,payment_date:date}));
+      const{error:e2}=await sb.from('payment_allocations').insert(rows);
+      if(e2){await sb.from('payments').delete().eq('payment_id',bundleID);throw e2}
+      count+=group.length;
+
+      for(const pe of prevEntries.filter(p=>p.date===date)){
+        const stu=students.find(s=>s.enrollment_id===pe.eid);
+        if(!stu)continue;
+        const cur=parseFloat(stu.prevBalance)||0;
+        await setPrevBalance(stu.enrollment_id,cur+pe.amount);
+        await addLedgerEntry(stu.enrollment_id,date,'Backlog entry',pe.amount,bundleID);
+        count++;
+      }
     }
-    await log(`Backlog saved for Class ${cls} — ${count} record(s)`,'accent');
-    toast(`Backlog saved: ${count} record(s)`,'success');
+    const prevOnly=prevEntries.filter(pe=>!byDate[pe.date]);
+    for(const pe of prevOnly){
+      const stu=students.find(s=>s.enrollment_id===pe.eid);
+      if(!stu)continue;
+      const cur=parseFloat(stu.prevBalance)||0;
+      await setPrevBalance(stu.enrollment_id,cur+pe.amount);
+      await addLedgerEntry(stu.enrollment_id,pe.date,'Backlog entry',pe.amount,null);
+      count++;
+    }
+
+    await log(`Family backlog saved for ${fCode} — ${count} record(s)`,'accent');
+    toast(`Family backlog saved: ${count} record(s)`,'success');
     await loadAll();
-    renderBacklog();
+    selectBacklogFamily(fCode);
     updateStatus('connected');
-  }catch(e){ updateStatus('offline'); toast('Save failed: '+(e.message||e),'error') }
+  }catch(e){updateStatus('offline');toast('Save failed: '+(e.message||e),'error')}
 }
 
 // ══════════════════════════════════════════════
