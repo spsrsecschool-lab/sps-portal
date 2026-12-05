@@ -400,10 +400,10 @@
 
   <!-- BACKLOG -->
   <div class="page" id="page-backlog">
-    <div class="card" style="margin-bottom:14px"><h3>Bulk Backlog Entry</h3><p class="text-muted">All families listed below. Enter amounts per month — auto-allocation splits across siblings by their tuition rates. Click a <b>Family Code</b> to edit fee overrides and manage waivers. <b>Prev Bal</b> sets (not pays) the family's previous balance on the eldest child.</p></div>
+    <div class="card" style="margin-bottom:14px"><h3>Bulk Backlog Entry</h3><p class="text-muted">All families listed below. Use <b>checkboxes</b> to collect dues till a month — it auto-fills all pending months. Auto-allocation splits across siblings by tuition rates. Click a <b>Family Code</b> to edit fee overrides and manage waivers. Set payment dates per month in the header row.</p></div>
     <div style="display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;margin-bottom:14px">
       <div class="form-group" style="flex:1;min-width:220px"><label>Search</label><input type="text" id="backlogFilter" placeholder="Family code, student name, father name…" oninput="blPage=0;renderBacklog()"></div>
-      <div class="form-group" style="max-width:160px"><label>Payment Date</label><input type="date" id="backlogDate" onchange="backlogSetAllDates(this.value)"></div>
+      <div class="form-group" style="max-width:160px"><label>Set All Dates</label><input type="date" id="backlogDate" onchange="backlogSetAllDates(this.value)"></div>
     </div>
     <div id="backlogContainer"></div>
     <div id="backlogSave" style="margin-top:14px;display:none"><button class="btn btn-success" onclick="saveBacklog()">Save All Backlog</button> <span id="backlogSaveSummary" class="text-muted" style="font-size:12px;margin-left:10px"></span></div>
@@ -2718,18 +2718,19 @@ function renderMatrix(){
 // ══════════════════════════════════════════════
 //  BACKLOG ENTRY  (bulk spreadsheet)
 // ══════════════════════════════════════════════
-let blData={}, blPage=0;
+let blData={}, blPage=0, blMonthDates={};
 const BL_PAGE_SIZE=10;
 
 function initBacklog(){
   const dt=$('backlogDate');if(dt)dt.value=today();
   blData={}; blPage=0;
+  blMonthDates={};MONTHS.forEach(m=>blMonthDates[m]=today());
   renderBacklog();
 }
 
 function backlogSetAllDates(v){
-  document.querySelectorAll('#backlogContainer input[data-col="date"]').forEach(el=>{el.value=v});
-  for(const fc in blData) blData[fc].date=v;
+  MONTHS.forEach(m=>blMonthDates[m]=v);
+  renderBacklog();
 }
 
 function _backlogFamilies(){
@@ -2749,9 +2750,8 @@ function renderBacklog(){
   const families=_backlogFamilies();
   if(!families.length){container.innerHTML='<p class="text-muted" style="padding:16px">No families found.</p>';saveEl.style.display='none';return}
 
-  const todayStr=$('backlogDate')?.value||today();
   families.forEach(f=>{
-    if(!blData[f.code])blData[f.code]={date:todayStr,prev:0,annual:0};
+    if(!blData[f.code])blData[f.code]={annual:0};
     MONTHS.forEach(m=>{if(blData[f.code][m]===undefined)blData[f.code][m]=0});
   });
 
@@ -2761,29 +2761,28 @@ function renderBacklog(){
   const pageStart=blPage*BL_PAGE_SIZE;
   const pageFamilies=families.slice(pageStart,pageStart+BL_PAGE_SIZE);
 
-  let hdr=`<th class="sticky" style="min-width:80px">Family</th><th class="sticky2" style="min-width:130px">Father / Siblings</th><th style="min-width:80px">Prev Bal</th><th style="min-width:80px">Annual</th>`;
-  MONTHS.forEach(m=>hdr+=`<th style="min-width:72px;text-align:center">${m.slice(0,3)}</th>`);
-  hdr+=`<th style="min-width:90px">Total Due</th><th style="min-width:115px">Date</th>`;
+  let hdr=`<th class="sticky" style="min-width:80px">Family</th><th class="sticky2" style="min-width:120px">Father / Siblings</th><th style="min-width:70px">Annual</th>`;
+  MONTHS.forEach(m=>hdr+=`<th style="min-width:100px;text-align:center;vertical-align:top;padding:4px 2px"><div>${m.slice(0,3)}</div><input type="date" value="${blMonthDates[m]||today()}" onchange="blMonthDates['${m}']=this.value" style="width:92px;font-size:9px;margin-top:2px"></th>`);
+  hdr+=`<th style="min-width:80px">Due</th><th style="min-width:50px"></th>`;
 
   const rows=pageFamilies.map(f=>{
     const d=blData[f.code];
     const sibInfo=f.sibs.map(s=>esc(s.name)+' <span class="text-muted">('+esc(s.cls)+')</span>').join(', ');
     const famDue=f.sibs.reduce((s,stu)=>s+getTotalDues(stu).total,0);
-    const famPrevBal=getFamilyPrevBalance(f.code);
-    const mCells=MONTHS.map(m=>{
-      const famDueThisMonth=f.sibs.reduce((s,stu)=>{const mt=monthlyTuitionForMonth(stu,MONTHS.indexOf(m)),wv=getWaivedAmount(stu,m);return s+Math.max(0,mt-wv-getMonthPayments(stu.enrollment_id,m).reduce((t,p)=>t+(p.tuition||0),0))},0);
+    const mCells=MONTHS.map((m,mi)=>{
+      const famDueThisMonth=f.sibs.reduce((s,stu)=>{const mt=monthlyTuitionForMonth(stu,mi),wv=getWaivedAmount(stu,m);return s+Math.max(0,mt-wv-getMonthPayments(stu.enrollment_id,m).reduce((t,p)=>t+(p.tuition||0),0))},0);
       const famPaid=f.sibs.reduce((s,stu)=>s+getMonthPayments(stu.enrollment_id,m).reduce((t,p)=>t+(p.tuition||0),0),0);
       const bg=famPaid>0&&famDueThisMonth<=0?'background:rgba(0,200,100,.08);':'';
-      return `<td style="padding:2px 3px;${bg}"><input type="number" inputmode="numeric" data-fc="${esc(f.code)}" data-col="${m}" value="${d[m]||''}" placeholder="${famDueThisMonth||''}" oninput="blUpd(this)" style="width:62px;text-align:right;font-size:11px" title="Due: ${fmtINR(famDueThisMonth)}"></td>`;
+      const isChecked=d[m]>0;
+      return `<td style="padding:2px 2px;${bg}"><div style="display:flex;align-items:center;gap:1px"><input type="checkbox" ${isChecked?'checked':''} onchange="blCheckTill('${esc(f.code)}',${mi},this.checked)" title="Collect till ${m}" style="margin:0;flex-shrink:0"><input type="number" inputmode="numeric" data-fc="${esc(f.code)}" data-col="${m}" value="${d[m]||''}" placeholder="${famDueThisMonth||''}" oninput="blUpd(this)" style="width:52px;text-align:right;font-size:11px" title="Due: ${fmtINR(famDueThisMonth)}"></div></td>`;
     }).join('');
     return `<tr data-fc="${esc(f.code)}">
       <td class="sticky" style="padding:4px 6px"><a onclick="showBacklogFamily('${esc(f.code)}')" style="color:var(--accent);cursor:pointer;font-weight:700;font-size:11px;text-decoration:none" title="Click to edit fee settings">${esc(f.code)}</a></td>
       <td class="sticky2" style="padding:3px 6px;font-size:10px;line-height:1.4"><b>${esc(f.sibs[0].father||'—')}</b><br>${sibInfo}</td>
-      <td style="padding:2px 3px"><input type="number" inputmode="numeric" data-fc="${esc(f.code)}" data-col="prev" value="${d.prev||''}" placeholder="${famPrevBal||''}" oninput="blUpd(this)" style="width:62px;text-align:right;font-size:11px" title="Sets prev balance on eldest (current: ${fmtINR(famPrevBal)})"></td>
-      <td style="padding:2px 3px"><input type="number" inputmode="numeric" data-fc="${esc(f.code)}" data-col="annual" value="${d.annual||''}" placeholder="0" oninput="blUpd(this)" style="width:62px;text-align:right;font-size:11px"></td>
+      <td style="padding:2px 3px"><input type="number" inputmode="numeric" data-fc="${esc(f.code)}" data-col="annual" value="${d.annual||''}" placeholder="0" oninput="blUpd(this)" style="width:60px;text-align:right;font-size:11px"></td>
       ${mCells}
-      <td class="mono" style="text-align:right;font-size:10px;color:${famDue?'var(--red)':'var(--green)'};padding:4px 6px">${fmtINR(famDue)}</td>
-      <td style="padding:2px 3px"><input type="date" data-fc="${esc(f.code)}" data-col="date" value="${d.date}" oninput="blUpd(this)" style="width:112px;font-size:10px"></td>
+      <td class="mono" style="text-align:right;font-size:10px;color:${famDue?'var(--red)':'var(--green)'};padding:4px 6px;white-space:nowrap">${fmtINR(famDue)}</td>
+      <td style="padding:2px 3px"><button class="btn btn-success btn-sm" onclick="saveBacklogRow('${esc(f.code)}')" style="font-size:10px;padding:3px 8px" title="Save this family">&#10003;</button></td>
     </tr>`;
   }).join('');
 
@@ -2810,15 +2809,113 @@ function renderBacklog(){
 function blUpd(el){
   const fc=el.dataset.fc, col=el.dataset.col;
   if(!blData[fc])return;
-  blData[fc][col]=col==='date'?el.value:(parseFloat(el.value)||0);
+  blData[fc][col]=parseFloat(el.value)||0;
   _blUpdateSummary();
+}
+
+function blCheckTill(fCode,monthIdx,checked){
+  const fam=_backlogFamilies().find(f=>f.code===fCode);
+  if(!fam)return;
+  if(!blData[fCode])blData[fCode]={annual:0};
+  MONTHS.forEach(m=>{if(blData[fCode][m]===undefined)blData[fCode][m]=0});
+  if(checked){
+    for(let i=0;i<=monthIdx;i++){
+      const m=MONTHS[i];
+      if(blData[fCode][m]>0)continue;
+      const due=fam.sibs.reduce((s,stu)=>{
+        const mt=monthlyTuitionForMonth(stu,i),wv=getWaivedAmount(stu,m);
+        const paid=getMonthPayments(stu.enrollment_id,m).reduce((t,p)=>t+(p.tuition||0),0);
+        return s+Math.max(0,mt-wv-paid);
+      },0);
+      if(due>0)blData[fCode][m]=due;
+    }
+  }else{
+    blData[fCode][MONTHS[monthIdx]]=0;
+  }
+  renderBacklog();
+}
+
+async function saveBacklogRow(fCode){
+  const fam=_backlogFamilies().find(f=>f.code===fCode);
+  if(!fam){toast('Family not found','error');return}
+  const d=blData[fCode];if(!d)return;
+  let entries=[];
+  MONTHS.forEach(m=>{if(d[m]>0)entries.push({month:m,amount:d[m],date:blMonthDates[m]||today()})});
+  const hasAnnual=d.annual>0;
+  if(!entries.length&&!hasAnnual){toast('No entries for '+fCode,'error');return}
+
+  const ok=await showConfirm('Save '+fCode+'?',`${entries.length} month(s)${hasAnnual?' + Annual':''}\nAuto-allocates across siblings.`,[],'Save','Cancel');
+  if(!ok)return;
+  updateStatus('saving');
+  try{
+    const bundleID=await getNextBundleSeq(fCode);
+    const allocs=[];
+    for(const entry of entries){
+      const mi=MONTHS.indexOf(entry.month);
+      const sibDues=fam.sibs.map(stu=>{
+        const mt=monthlyTuitionForMonth(stu,mi);
+        const paid=getMonthPayments(stu.enrollment_id,entry.month).reduce((s,p)=>s+(p.tuition||0),0);
+        const wv=getWaivedAmount(stu,entry.month);
+        return {stu,due:Math.max(0,mt-wv-paid)};
+      }).filter(r=>r.due>0);
+      if(!sibDues.length){
+        allocs.push({payment_id:bundleID,enrollment_id:fam.sibs[0].enrollment_id,head:entry.month,amount:Math.round(entry.amount*100)/100,payment_date:entry.date});
+      }else{
+        const totalDue=sibDues.reduce((s,r)=>s+r.due,0);
+        let remaining=entry.amount;
+        sibDues.forEach((r,i)=>{
+          const share=i<sibDues.length-1?Math.round(entry.amount*r.due/totalDue*100)/100:Math.round(remaining*100)/100;
+          const amt=Math.min(share,remaining);
+          if(amt>0)allocs.push({payment_id:bundleID,enrollment_id:r.stu.enrollment_id,head:entry.month,amount:amt,payment_date:entry.date});
+          remaining-=amt;
+        });
+      }
+    }
+    if(hasAnnual){
+      const annDate=entries.length?entries[0].date:today();
+      const sibAnnDues=fam.sibs.map(stu=>({stu,due:getTotalDues(stu).annualDue})).filter(r=>r.due>0);
+      if(!sibAnnDues.length){
+        allocs.push({payment_id:bundleID,enrollment_id:fam.sibs[0].enrollment_id,head:HEAD_ANNUAL,amount:Math.round(d.annual*100)/100,payment_date:annDate});
+      }else{
+        const totalDue=sibAnnDues.reduce((s,r)=>s+r.due,0);
+        let remaining=d.annual;
+        sibAnnDues.forEach((r,i)=>{
+          const share=i<sibAnnDues.length-1?Math.round(d.annual*r.due/totalDue*100)/100:Math.round(remaining*100)/100;
+          const amt=Math.min(share,remaining);
+          if(amt>0)allocs.push({payment_id:bundleID,enrollment_id:r.stu.enrollment_id,head:HEAD_ANNUAL,amount:amt,payment_date:annDate});
+          remaining-=amt;
+        });
+      }
+    }
+    if(!allocs.length){toast('Nothing to save','error');updateStatus('connected');return}
+    const txnCheck=allocs.filter(a=>TUITION_HEADS.includes(a.head)).map(a=>({enrollment_id:a.enrollment_id,month:a.head,total:1}));
+    if(txnCheck.length){
+      const dupes=await checkDuplicateMonths(txnCheck);
+      if(dupes){toast(`${fCode}: duplicate months ${dupes.join(', ')}`,'error');updateStatus('connected');return}
+    }
+    const total=allocs.reduce((s,a)=>s+a.amount,0);
+    const{error:e1}=await sb.from('payments').insert({
+      payment_id:bundleID,enrollment_id:null,session_id:viewSession,
+      family_code:fCode,amount:Math.round(total*100)/100,
+      payment_date:allocs[0].payment_date,paid_at:new Date(allocs[0].payment_date+'T00:00:00').toISOString(),
+      recorded_by:ME,remarks:'Backlog',allocation_strategy:'BACKLOG'
+    });
+    if(e1)throw e1;
+    const{error:e2}=await sb.from('payment_allocations').insert(allocs);
+    if(e2){await sb.from('payments').delete().eq('payment_id',bundleID);throw e2}
+    toast(`${fCode}: Saved ${allocs.length} allocations (${fmtINR(total)})`,'success');
+    await loadAll();
+    delete blData[fCode];
+    renderBacklog();
+    updateStatus('connected');
+  }catch(e){updateStatus('offline');toast('Save failed: '+(e.message||e),'error')}
 }
 
 function _blUpdateSummary(){
   let famCount=0,totalAmt=0;
   for(const fc in blData){
     const d=blData[fc];
-    let amt=(d.prev||0)+(d.annual||0);
+    let amt=(d.annual||0);
     MONTHS.forEach(m=>amt+=(d[m]||0));
     if(amt>0){famCount++;totalAmt+=amt}
   }
@@ -2894,14 +2991,14 @@ async function saveBacklog(){
   for(const f of families){
     const d=blData[f.code];if(!d)continue;
     let entries=[];
-    MONTHS.forEach(m=>{if(d[m]>0)entries.push({month:m,amount:d[m]})});
-    const hasAnnual=d.annual>0, hasPrev=d.prev>0;
-    if(!entries.length&&!hasAnnual&&!hasPrev)continue;
-    toSave.push({fCode:f.code,sibs:f.sibs,entries,annual:d.annual||0,prev:d.prev||0,date:d.date||today()});
+    MONTHS.forEach(m=>{if(d[m]>0)entries.push({month:m,amount:d[m],date:blMonthDates[m]||today()})});
+    const hasAnnual=d.annual>0;
+    if(!entries.length&&!hasAnnual)continue;
+    toSave.push({fCode:f.code,sibs:f.sibs,entries,annual:d.annual||0});
   }
   if(!toSave.length){toast('No entries to save','error');return}
 
-  const ok=await showConfirm('Save Bulk Backlog?',`${toSave.length} families with entries.\nMonth amounts auto-allocate across siblings.\nPrev Bal sets the family balance on the eldest child.`,[],'Save All','Cancel');
+  const ok=await showConfirm('Save Bulk Backlog?',`${toSave.length} families with entries.\nMonth amounts auto-allocate across siblings.`,[],'Save All','Cancel');
   if(!ok)return;
 
   updateStatus('saving');
@@ -2922,65 +3019,56 @@ async function saveBacklog(){
           }).filter(r=>r.due>0);
 
           if(!sibDues.length){
-            allocs.push({payment_id:bundleID,enrollment_id:fam.sibs[0].enrollment_id,head:entry.month,amount:Math.round(entry.amount*100)/100,payment_date:fam.date});
+            allocs.push({payment_id:bundleID,enrollment_id:fam.sibs[0].enrollment_id,head:entry.month,amount:Math.round(entry.amount*100)/100,payment_date:entry.date});
           }else{
             const totalDue=sibDues.reduce((s,r)=>s+r.due,0);
             let remaining=entry.amount;
             sibDues.forEach((r,i)=>{
               const share=i<sibDues.length-1?Math.round(entry.amount*r.due/totalDue*100)/100:Math.round(remaining*100)/100;
               const amt=Math.min(share,remaining);
-              if(amt>0)allocs.push({payment_id:bundleID,enrollment_id:r.stu.enrollment_id,head:entry.month,amount:amt,payment_date:fam.date});
+              if(amt>0)allocs.push({payment_id:bundleID,enrollment_id:r.stu.enrollment_id,head:entry.month,amount:amt,payment_date:entry.date});
               remaining-=amt;
             });
           }
         }
 
         if(fam.annual>0){
+          const annDate=fam.entries.length?fam.entries[0].date:today();
           const sibAnnDues=fam.sibs.map(stu=>({stu,due:getTotalDues(stu).annualDue})).filter(r=>r.due>0);
           if(!sibAnnDues.length){
-            allocs.push({payment_id:bundleID,enrollment_id:fam.sibs[0].enrollment_id,head:HEAD_ANNUAL,amount:Math.round(fam.annual*100)/100,payment_date:fam.date});
+            allocs.push({payment_id:bundleID,enrollment_id:fam.sibs[0].enrollment_id,head:HEAD_ANNUAL,amount:Math.round(fam.annual*100)/100,payment_date:annDate});
           }else{
             const totalDue=sibAnnDues.reduce((s,r)=>s+r.due,0);
             let remaining=fam.annual;
             sibAnnDues.forEach((r,i)=>{
               const share=i<sibAnnDues.length-1?Math.round(fam.annual*r.due/totalDue*100)/100:Math.round(remaining*100)/100;
               const amt=Math.min(share,remaining);
-              if(amt>0)allocs.push({payment_id:bundleID,enrollment_id:r.stu.enrollment_id,head:HEAD_ANNUAL,amount:amt,payment_date:fam.date});
+              if(amt>0)allocs.push({payment_id:bundleID,enrollment_id:r.stu.enrollment_id,head:HEAD_ANNUAL,amount:amt,payment_date:annDate});
               remaining-=amt;
             });
           }
         }
 
-        if(!allocs.length&&!fam.prev) continue;
+        if(!allocs.length)continue;
 
-        if(allocs.length){
-          const txnCheck=allocs.filter(a=>TUITION_HEADS.includes(a.head)).map(a=>({enrollment_id:a.enrollment_id,month:a.head,total:1}));
-          if(txnCheck.length){
-            const dupes=await checkDuplicateMonths(txnCheck);
-            if(dupes){errors.push(`${fam.fCode}: duplicate months ${dupes.join(', ')}`);continue}
-          }
-
-          const total=allocs.reduce((s,a)=>s+a.amount,0);
-          const{error:e1}=await sb.from('payments').insert({
-            payment_id:bundleID, enrollment_id:null, session_id:viewSession,
-            family_code:fam.fCode, amount:Math.round(total*100)/100,
-            payment_date:fam.date, paid_at:new Date(fam.date+'T00:00:00').toISOString(),
-            recorded_by:ME, remarks:'Backlog', allocation_strategy:'BACKLOG'
-          });
-          if(e1)throw e1;
-          const{error:e2}=await sb.from('payment_allocations').insert(allocs);
-          if(e2){await sb.from('payments').delete().eq('payment_id',bundleID);throw e2}
-          totalAllocs+=allocs.length;
-          totalBundles++;
+        const txnCheck=allocs.filter(a=>TUITION_HEADS.includes(a.head)).map(a=>({enrollment_id:a.enrollment_id,month:a.head,total:1}));
+        if(txnCheck.length){
+          const dupes=await checkDuplicateMonths(txnCheck);
+          if(dupes){errors.push(`${fam.fCode}: duplicate months ${dupes.join(', ')}`);continue}
         }
 
-        if(fam.prev>0){
-          const eldest=getEldestOfFamily(fam.fCode)||fam.sibs[0];
-          const cur=parseFloat(eldest.prevBalance||0);
-          await setPrevBalance(eldest.enrollment_id,fam.prev);
-          await addLedgerEntry(eldest.enrollment_id,fam.date,'Backlog entry (set prev balance)',fam.prev,allocs.length?bundleID:null);
-          if(!allocs.length)totalBundles++;
-        }
+        const total=allocs.reduce((s,a)=>s+a.amount,0);
+        const{error:e1}=await sb.from('payments').insert({
+          payment_id:bundleID, enrollment_id:null, session_id:viewSession,
+          family_code:fam.fCode, amount:Math.round(total*100)/100,
+          payment_date:allocs[0].payment_date, paid_at:new Date(allocs[0].payment_date+'T00:00:00').toISOString(),
+          recorded_by:ME, remarks:'Backlog', allocation_strategy:'BACKLOG'
+        });
+        if(e1)throw e1;
+        const{error:e2}=await sb.from('payment_allocations').insert(allocs);
+        if(e2){await sb.from('payments').delete().eq('payment_id',bundleID);throw e2}
+        totalAllocs+=allocs.length;
+        totalBundles++;
       }catch(famErr){errors.push(`${fam.fCode}: ${famErr.message||famErr}`)}
     }
 
