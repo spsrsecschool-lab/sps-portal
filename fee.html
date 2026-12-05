@@ -406,7 +406,7 @@
       <div class="form-group" style="max-width:160px"><label>Set All Dates</label><input type="date" id="backlogDate" onchange="backlogSetAllDates(this.value)"></div>
     </div>
     <div id="backlogContainer"></div>
-    <div id="backlogSave" style="margin-top:14px;display:none"><button class="btn btn-success" onclick="saveBacklog()">Save All Backlog</button> <span id="backlogSaveSummary" class="text-muted" style="font-size:12px;margin-left:10px"></span></div>
+    <div id="backlogSave" style="margin-top:14px;display:none"><span id="backlogSaveSummary" class="text-muted" style="font-size:12px"></span></div>
     <div id="backlogFamilyModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9998;overflow:auto;padding:40px 16px" onclick="if(event.target===this)this.style.display='none'"><div id="backlogFamilyModalContent" class="card" style="max-width:750px;margin:auto;padding:20px 24px"></div></div>
   </div>
 
@@ -2990,15 +2990,9 @@ function _showAllocPreview(){
     }
 
     if(bundle.shortfalls&&bundle.shortfalls.length){
-      bundle.shortfalls.forEach((sf,si)=>{
-        html+=`<div style="margin-top:8px;padding:8px 10px;border-radius:6px;background:var(--bg3,#fff3cd);border:1px dashed var(--yellow)">
-          <div style="font-size:12px;margin-bottom:6px"><b>${sf.month}</b> has a shortfall of <b>${fmtINR(sf.shortfall)}</b></div>
-          <label style="display:flex;align-items:center;gap:6px;font-size:11px;cursor:pointer;margin-bottom:4px">
-            <input type="radio" name="sf_${bi}_${si}" value="partial" checked> Record as partial payment (${sf.month} paid ${fmtINR(sf.due-sf.shortfall)} of ${fmtINR(sf.due)})
-          </label>
-          <label style="display:flex;align-items:center;gap:6px;font-size:11px;cursor:pointer">
-            <input type="radio" name="sf_${bi}_${si}" value="prevbal"> Add ${fmtINR(sf.shortfall)} shortfall to Prev Balance
-          </label>
+      bundle.shortfalls.forEach(sf=>{
+        html+=`<div style="margin-top:8px;padding:6px 10px;border-radius:6px;border-left:3px solid var(--yellow);font-size:11px;color:var(--yellow)">
+          <b>${sf.month}</b>: partial — paid ${fmtINR(sf.due-sf.shortfall)} of ${fmtINR(sf.due)}, shortfall ${fmtINR(sf.shortfall)}
         </div>`;
       });
     }
@@ -3023,29 +3017,41 @@ async function _confirmAllocSave(){
   const{fCode,bundles,fam}=_blPendingAllocs;
 
   let gIdx=0;
-  bundles.forEach((bundle,bi)=>{
+  bundles.forEach(bundle=>{
     bundle.allocs.forEach(a=>{
       const el=$('blAlloc_'+gIdx);
       if(el) a.amount=parseFloat(el.value)||0;
       gIdx++;
     });
     bundle.allocs=bundle.allocs.filter(a=>a.amount>0);
-
-    if(bundle.shortfalls&&bundle.shortfalls.length){
-      bundle.shortfalls.forEach((sf,si)=>{
-        const radio=document.querySelector(`input[name="sf_${bi}_${si}"]:checked`);
-        if(radio&&radio.value==='prevbal'){
-          const eldest=getEldestOfFamily(fCode)||fam.sibs[0];
-          bundle.allocs.push({enrollment_id:eldest.enrollment_id,name:eldest.name,cls:eldest.cls,head:HEAD_PREV,amount:sf.shortfall,payment_date:sf.date,source:'shortfall'});
-        }
-      });
-    }
-
     bundle.total=bundle.allocs.reduce((s,a)=>s+a.amount,0);
   });
 
   const activeBundles=bundles.filter(b=>b.allocs.length>0);
   if(!activeBundles.length){toast('All amounts are zero','error');return}
+
+  const allShortfalls=[];
+  activeBundles.forEach(b=>{
+    if(b.shortfalls) b.shortfalls.forEach(sf=>allShortfalls.push({...sf,bundle:b}));
+  });
+
+  let shortfallOps=[];
+  if(allShortfalls.length){
+    const itemLines=allShortfalls.map(sf=>`${sf.month}: paid ${fmtINR(sf.due-sf.shortfall)}, shortfall = ${fmtINR(sf.shortfall)}`);
+    const totalShortfall=allShortfalls.reduce((s,sf)=>s+sf.shortfall,0);
+    const moveToBalance=await showConfirm('Partial Payment Detected',
+      `A shortfall of ${fmtINR(totalShortfall)} remains across ${allShortfalls.length} item(s).\n\nYES → Shortfall is moved to Family Prev Balance as a positive debt.\nNO → Shortfall stays on the specific month as pending.`,
+      itemLines,'✓ Yes — Move to Prev Balance','✕ No — Keep as Partial');
+    if(moveToBalance){
+      const eldest=getEldestOfFamily(fCode)||fam.sibs[0];
+      allShortfalls.forEach(sf=>{
+        sf.bundle.allocs.push({enrollment_id:eldest.enrollment_id,name:eldest.name,cls:eldest.cls,head:HEAD_PREV,amount:sf.shortfall,payment_date:sf.date,source:'shortfall'});
+        sf.bundle.total+=sf.shortfall;
+        shortfallOps.push({eid:eldest.enrollment_id,amt:sf.shortfall,source:`Partial ${sf.month}: shortfall ${fmtINR(sf.shortfall)}`,date:sf.date});
+      });
+    }
+  }
+
   $('backlogFamilyModal').style.display='none';
   updateStatus('saving');
 
@@ -3167,65 +3173,6 @@ async function blSaveOverride(eid){
   }catch(e){updateStatus('offline');toast('Save failed: '+(e.message||e),'error')}
 }
 
-async function saveBacklog(){
-  const families=_backlogFamilies();
-  const toSave=[];
-  for(const f of families){
-    const bundles=_blBuildBundles(f.code,f);
-    if(bundles.length) toSave.push({fCode:f.code,bundles});
-  }
-  if(!toSave.length){toast('No entries to save','error');return}
-
-  const totalFamilies=toSave.length;
-  const totalBundleCount=toSave.reduce((s,f)=>s+f.bundles.length,0);
-  const ok=await showConfirm('Save Bulk Backlog?',`${totalFamilies} families, ${totalBundleCount} bundle(s).\nExcess amounts backfill previous months. Overflow goes to Prev Balance.`,[],'Save All','Cancel');
-  if(!ok)return;
-
-  updateStatus('saving');
-  let savedBundles=0, savedAllocs=0, errors=[];
-  try{
-    for(const fam of toSave){
-      try{
-        for(const bundle of fam.bundles){
-          const bundleID=await getNextBundleSeq(fam.fCode);
-          const txnCheck=bundle.allocs.filter(a=>TUITION_HEADS.includes(a.head)).map(a=>({enrollment_id:a.enrollment_id,month:a.head,total:1}));
-          if(txnCheck.length){
-            const dupes=await checkDuplicateMonths(txnCheck);
-            if(dupes){errors.push(`${fam.fCode}: duplicate months ${dupes.join(', ')} on ${bundle.date}`);continue}
-          }
-
-          const prevAllocs=bundle.allocs.filter(a=>a.head===HEAD_PREV);
-          const dbAllocs=bundle.allocs.map(a=>({payment_id:bundleID,enrollment_id:a.enrollment_id,head:a.head,amount:Math.round(a.amount*100)/100,payment_date:a.payment_date}));
-          const total=dbAllocs.reduce((s,a)=>s+a.amount,0);
-
-          const{error:e1}=await sb.from('payments').insert({
-            payment_id:bundleID,enrollment_id:null,session_id:viewSession,
-            family_code:fam.fCode,amount:Math.round(total*100)/100,
-            payment_date:bundle.date,paid_at:new Date(bundle.date+'T00:00:00').toISOString(),
-            recorded_by:ME,remarks:'Backlog',allocation_strategy:'BACKLOG'
-          });
-          if(e1) throw e1;
-          const{error:e2}=await sb.from('payment_allocations').insert(dbAllocs);
-          if(e2){await sb.from('payments').delete().eq('payment_id',bundleID);throw e2}
-
-          for(const pa of prevAllocs){
-            await addLedgerEntry(pa.enrollment_id, bundle.date, 'Backlog overflow', -Math.round(pa.amount*100)/100, bundleID);
-          }
-          savedAllocs+=bundle.allocs.length;
-          savedBundles++;
-        }
-      }catch(famErr){errors.push(`${fam.fCode}: ${famErr.message||famErr}`)}
-    }
-
-    if(errors.length) toast(`Warnings: ${errors.join('; ')}`,'error');
-    await log(`Bulk backlog: ${savedBundles} bundles, ${savedAllocs} allocations`,'accent');
-    toast(`Saved: ${savedBundles} bundles, ${savedAllocs} allocations`,'success');
-    await loadAll();
-    blData={};
-    renderBacklog();
-    updateStatus('connected');
-  }catch(e){updateStatus('offline');toast('Save failed: '+(e.message||e),'error')}
-}
 
 // ══════════════════════════════════════════════
 //  FAMILY VIEW
