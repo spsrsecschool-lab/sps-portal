@@ -2836,9 +2836,12 @@ function _blBuildBundles(fCode, fam){
   if(d.annual>0) entries.push({month:HEAD_ANNUAL,amount:d.annual,date:entries.length?entries[0].date:today()});
   if(!entries.length) return [];
 
+  const enteredMonths=new Set(entries.filter(e=>MONTHS.includes(e.month)).map(e=>e.month));
+
   const byDate={};
   entries.forEach(e=>{if(!byDate[e.date])byDate[e.date]=[];byDate[e.date].push(e)});
 
+  const allBundleAllocs=[];
   const bundles=[];
   for(const date of Object.keys(byDate).sort()){
     const dateEntries=byDate[date];
@@ -2874,10 +2877,12 @@ function _blBuildBundles(fCode, fam){
         _blAllocMonth(allocs,fam,entry.month,mi,thisDue,date,'entered');
         remaining-=thisDue;
 
-        for(let bi=0;bi<mi&&remaining>0;bi++){
+        for(let bi=mi-1;bi>=0&&remaining>0;bi--){
           const bm=MONTHS[bi];
-          const alreadyInBundle=allocs.filter(a=>a.head===bm).reduce((s,a)=>s+a.amount,0);
-          const bmDue=_blComputeFamilyMonthDue(fam,bi)-alreadyInBundle;
+          if(enteredMonths.has(bm)) continue;
+          const alreadyAlloced=allBundleAllocs.filter(a=>a.head===bm).reduce((s,a)=>s+a.amount,0)
+            + allocs.filter(a=>a.head===bm).reduce((s,a)=>s+a.amount,0);
+          const bmDue=_blComputeFamilyMonthDue(fam,bi)-alreadyAlloced;
           if(bmDue<=0) continue;
           const fill=Math.min(remaining,bmDue);
           _blAllocMonth(allocs,fam,bm,bi,fill,date,'backfill');
@@ -2892,6 +2897,7 @@ function _blBuildBundles(fCode, fam){
       allocs.push({enrollment_id:eldest.enrollment_id,name:eldest.name,cls:eldest.cls,head:HEAD_PREV,amount:Math.round(prevBalAmt*100)/100,payment_date:date,source:'overflow'});
     }
 
+    allBundleAllocs.push(...allocs);
     if(allocs.length) bundles.push({date,allocs,total:allocs.reduce((s,a)=>s+a.amount,0)});
   }
   return bundles;
