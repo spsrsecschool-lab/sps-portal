@@ -2852,17 +2852,16 @@ function _blBuildBundles(fCode, fam){
     for(const entry of dateEntries){
       if(entry.month===HEAD_ANNUAL){
         const sibAnnDues=fam.sibs.map(stu=>({stu,due:getTotalDues(stu).annualDue})).filter(r=>r.due>0);
-        const totalDue=sibAnnDues.reduce((s,r)=>s+r.due,0);
         let remaining=entry.amount;
         if(!sibAnnDues.length){
           allocs.push({enrollment_id:fam.sibs[0].enrollment_id,name:fam.sibs[0].name,cls:fam.sibs[0].cls,head:HEAD_ANNUAL,amount:Math.round(remaining*100)/100,payment_date:date,source:'entered'});
         } else {
-          sibAnnDues.forEach((r,i)=>{
-            const share=i<sibAnnDues.length-1?Math.round(entry.amount*r.due/totalDue*100)/100:Math.round(remaining*100)/100;
-            const amt=Math.min(share,remaining);
+          for(const r of sibAnnDues){
+            const amt=Math.min(Math.round(r.due*100)/100, Math.round(remaining*100)/100);
             if(amt>0) allocs.push({enrollment_id:r.stu.enrollment_id,name:r.stu.name,cls:r.stu.cls,head:HEAD_ANNUAL,amount:amt,payment_date:date,source:'entered'});
             remaining-=amt;
-          });
+            if(remaining<=0) break;
+          }
         }
         continue;
       }
