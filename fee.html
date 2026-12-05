@@ -402,7 +402,7 @@
   <div class="page" id="page-backlog">
     <div class="card" style="margin-bottom:14px"><h3>Bulk Backlog Entry</h3><p class="text-muted">All families listed below. Enter amounts per month — auto-allocation splits across siblings by their tuition rates. Click a <b>Family Code</b> to edit fee overrides and manage waivers. <b>Prev Bal</b> sets (not pays) the family's previous balance on the eldest child.</p></div>
     <div style="display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;margin-bottom:14px">
-      <div class="form-group" style="flex:1;min-width:220px"><label>Search</label><input type="text" id="backlogFilter" placeholder="Family code, student name, father name…" oninput="renderBacklog()"></div>
+      <div class="form-group" style="flex:1;min-width:220px"><label>Search</label><input type="text" id="backlogFilter" placeholder="Family code, student name, father name…" oninput="blPage=0;renderBacklog()"></div>
       <div class="form-group" style="max-width:160px"><label>Payment Date</label><input type="date" id="backlogDate" onchange="backlogSetAllDates(this.value)"></div>
     </div>
     <div id="backlogContainer"></div>
@@ -2718,11 +2718,12 @@ function renderMatrix(){
 // ══════════════════════════════════════════════
 //  BACKLOG ENTRY  (bulk spreadsheet)
 // ══════════════════════════════════════════════
-let blData={};
+let blData={}, blPage=0;
+const BL_PAGE_SIZE=10;
 
 function initBacklog(){
   const dt=$('backlogDate');if(dt)dt.value=today();
-  blData={};
+  blData={}; blPage=0;
   renderBacklog();
 }
 
@@ -2754,11 +2755,17 @@ function renderBacklog(){
     MONTHS.forEach(m=>{if(blData[f.code][m]===undefined)blData[f.code][m]=0});
   });
 
+  const totalPages=Math.ceil(families.length/BL_PAGE_SIZE);
+  if(blPage>=totalPages) blPage=totalPages-1;
+  if(blPage<0) blPage=0;
+  const pageStart=blPage*BL_PAGE_SIZE;
+  const pageFamilies=families.slice(pageStart,pageStart+BL_PAGE_SIZE);
+
   let hdr=`<th class="sticky" style="min-width:80px">Family</th><th class="sticky2" style="min-width:130px">Father / Siblings</th><th style="min-width:80px">Prev Bal</th><th style="min-width:80px">Annual</th>`;
   MONTHS.forEach(m=>hdr+=`<th style="min-width:72px;text-align:center">${m.slice(0,3)}</th>`);
   hdr+=`<th style="min-width:90px">Total Due</th><th style="min-width:115px">Date</th>`;
 
-  const rows=families.map(f=>{
+  const rows=pageFamilies.map(f=>{
     const d=blData[f.code];
     const sibInfo=f.sibs.map(s=>esc(s.name)+' <span class="text-muted">('+esc(s.cls)+')</span>').join(', ');
     const famDue=f.sibs.reduce((s,stu)=>s+getTotalDues(stu).total,0);
@@ -2780,8 +2787,22 @@ function renderBacklog(){
     </tr>`;
   }).join('');
 
-  container.innerHTML=`<div style="margin-bottom:8px;font-size:12px;color:var(--muted)">${families.length} families</div>
-    <div class="table-wrap"><table><thead><tr>${hdr}</tr></thead><tbody>${rows}</tbody></table></div>`;
+  let paginationHtml='';
+  if(totalPages>1){
+    paginationHtml=`<div style="display:flex;align-items:center;gap:8px;margin-top:10px;flex-wrap:wrap;font-size:12px">
+      <button class="btn btn-ghost btn-sm" onclick="blPage=0;renderBacklog()" ${blPage===0?'disabled':''}>&#171;</button>
+      <button class="btn btn-ghost btn-sm" onclick="blPage--;renderBacklog()" ${blPage===0?'disabled':''}>&#8249; Prev</button>
+      <span>Page <b>${blPage+1}</b> of <b>${totalPages}</b></span>
+      <button class="btn btn-ghost btn-sm" onclick="blPage++;renderBacklog()" ${blPage>=totalPages-1?'disabled':''}>Next &#8250;</button>
+      <button class="btn btn-ghost btn-sm" onclick="blPage=${totalPages-1};renderBacklog()" ${blPage>=totalPages-1?'disabled':''}>&#187;</button>
+      <span style="margin-left:8px">Go to:</span>
+      <input type="number" min="1" max="${totalPages}" value="${blPage+1}" onchange="blPage=Math.max(0,Math.min(${totalPages-1},parseInt(this.value)-1));renderBacklog()" style="width:50px;text-align:center;font-size:12px">
+      <span class="text-muted">(${families.length} families, ${pageStart+1}–${Math.min(pageStart+BL_PAGE_SIZE,families.length)})</span>
+    </div>`;
+  }
+
+  container.innerHTML=`<div style="margin-bottom:8px;font-size:12px;color:var(--muted)">${families.length} families · Page ${blPage+1}/${totalPages}</div>
+    <div class="table-wrap"><table><thead><tr>${hdr}</tr></thead><tbody>${rows}</tbody></table></div>${paginationHtml}`;
   saveEl.style.display='block';
   _blUpdateSummary();
 }
