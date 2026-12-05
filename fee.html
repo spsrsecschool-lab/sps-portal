@@ -3114,12 +3114,24 @@ function _blUpdateSummary(){
 function showBacklogFamily(fCode){
   const sibs=sortSiblings(students.filter(s=>s.familyCode===fCode));
   if(!sibs.length)return;
+  const eldest=getEldestOfFamily(fCode)||sibs[0];
+  const prevBal=getFamilyPrevBalance(fCode);
+  const rawPrevBal=parseFloat(eldest.prevBalance||0);
   const modal=$('backlogFamilyModal'), content=$('backlogFamilyModalContent');
   let html=`<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
     <h3 style="margin:0">Family ${esc(fCode)}</h3>
     <button class="btn btn-ghost btn-sm" onclick="$('backlogFamilyModal').style.display='none'">&times; Close</button>
   </div>
-  <div class="text-muted" style="font-size:12px;margin-bottom:14px">Father: ${esc(sibs[0].father||'—')} | ${sibs.length} sibling(s) | Prev Balance: <b>${fmtINR(getFamilyPrevBalance(fCode))}</b></div>`;
+  <div class="text-muted" style="font-size:12px;margin-bottom:10px">Father: ${esc(sibs[0].father||'—')} | ${sibs.length} sibling(s) | Net Prev Balance: <b style="color:${prevBal>0?'var(--red)':'var(--green)'}"">${fmtINR(prevBal)}</b></div>
+
+  <div style="border:1px solid var(--border);border-radius:8px;padding:10px 14px;margin-bottom:14px;background:var(--bg2)">
+    <div style="font-size:12px;font-weight:600;margin-bottom:6px">Initial Prev Balance (on ${esc(eldest.name)})</div>
+    <div style="display:flex;gap:8px;align-items:center">
+      <input type="number" inputmode="decimal" id="blo_prevbal_${esc(fCode)}" value="${rawPrevBal||''}" placeholder="0" style="width:140px;font-size:12px">
+      <button class="btn btn-success btn-sm" style="font-size:11px;padding:4px 10px" onclick="blSavePrevBalance('${esc(fCode)}','${eldest.enrollment_id}')">Save</button>
+      <span class="text-muted" style="font-size:10px">Set the opening balance for this family</span>
+    </div>
+  </div>`;
 
   sibs.forEach(stu=>{
     const mt=getMonthlyTuition(stu);
@@ -3140,9 +3152,10 @@ function showBacklogFamily(fCode){
         <div>Effective Tuition: <b class="mono">${fmtINR(mt)}</b>/mo</div>
         <div>Effective Annual: <b class="mono">${fmtINR(ann)}</b></div>
       </div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px 12px;font-size:12px;margin-bottom:10px">
-        <div class="form-group" style="margin:0"><label style="font-size:10px">Tuition Override (₹/mo)</label><input type="number" inputmode="decimal" id="blo_tuit_${stu.enrollment_id}" value="${stu.tuitionOverride??''}" placeholder="Default: ${baseTuition}" style="width:100%;font-size:12px" onchange="blSaveOverride('${stu.enrollment_id}')"></div>
-        <div class="form-group" style="margin:0"><label style="font-size:10px">Annual Override (₹)</label><input type="number" inputmode="decimal" id="blo_ann_${stu.enrollment_id}" value="${stu.annualOverride??''}" placeholder="Default: ${baseAnnual}" style="width:100%;font-size:12px" onchange="blSaveOverride('${stu.enrollment_id}')"></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr auto;gap:8px 12px;font-size:12px;margin-bottom:10px;align-items:end">
+        <div class="form-group" style="margin:0"><label style="font-size:10px">Tuition Override (₹/mo)</label><input type="number" inputmode="decimal" id="blo_tuit_${stu.enrollment_id}" value="${stu.tuitionOverride??''}" placeholder="Default: ${baseTuition}" style="width:100%;font-size:12px"></div>
+        <div class="form-group" style="margin:0"><label style="font-size:10px">Annual Override (₹)</label><input type="number" inputmode="decimal" id="blo_ann_${stu.enrollment_id}" value="${stu.annualOverride??''}" placeholder="Default: ${baseAnnual}" style="width:100%;font-size:12px"></div>
+        <button class="btn btn-success btn-sm" style="font-size:11px;padding:4px 10px;margin-bottom:1px" onclick="blSaveOverride('${stu.enrollment_id}','${esc(fCode)}')">Save</button>
       </div>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
         <button class="btn btn-ghost btn-sm" style="border-color:var(--yellow);color:var(--yellow)" onclick="$('backlogFamilyModal').style.display='none';openWaiverModal('${stu.enrollment_id}')">Manage Waivers${waiverCount?' ('+waiverCount+')':''}</button>
@@ -3155,7 +3168,21 @@ function showBacklogFamily(fCode){
   modal.style.display='block';
 }
 
-async function blSaveOverride(eid){
+async function blSavePrevBalance(fCode, eid){
+  const val=$('blo_prevbal_'+fCode)?.value;
+  const amt=val===''?0:parseFloat(val)||0;
+  updateStatus('saving');
+  try{
+    await setPrevBalance(eid, amt);
+    toast(`Prev balance set to ${fmtINR(amt)}`,'success');
+    await loadAll();
+    updateStatus('connected');
+    renderBacklog();
+    showBacklogFamily(fCode);
+  }catch(e){updateStatus('offline');toast('Save failed: '+(e.message||e),'error')}
+}
+
+async function blSaveOverride(eid, fCode){
   const stu=students.find(s=>s.enrollment_id===eid);if(!stu)return;
   const toVal=$('blo_tuit_'+eid)?.value, aoVal=$('blo_ann_'+eid)?.value;
   const tuit=toVal===''?null:parseFloat(toVal);
@@ -3170,6 +3197,7 @@ async function blSaveOverride(eid){
     await loadAll();
     updateStatus('connected');
     renderBacklog();
+    showBacklogFamily(fCode);
   }catch(e){updateStatus('offline');toast('Save failed: '+(e.message||e),'error')}
 }
 
