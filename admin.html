@@ -883,7 +883,6 @@ tbody tr:hover td{background:var(--lav-50)}
         <button class="tab-btn" onclick="switchTab('stuTab','bifurcation',this);renderBifurcation()">Bifurcation</button>
         <button class="tab-btn" onclick="switchTab('stuTab','flags',this);loadFlagLog()">Profile Flags</button>
         <button class="tab-btn" onclick="switchTab('stuTab','notes',this);loadStudentNotes()">Notes</button>
-        <button class="tab-btn" onclick="switchTab('stuTab','wallets',this);loadWalletLinks()">Wallet Links</button>
       </div>
       <div id="stuTab-list">
       <div class="search-bar">
@@ -935,21 +934,6 @@ tbody tr:hover td{background:var(--lav-50)}
         </div>
         <div id="notesCount" style="font-size:12.5px;color:var(--ink-soft);font-weight:600;margin-bottom:10px"></div>
         <div id="notesBody"><div class="loading-row"><div class="spinner"></div></div></div>
-      </div>
-      <div id="stuTab-wallets" style="display:none">
-        <div class="card" style="max-width:600px;margin-bottom:16px;padding:20px">
-          <h3 style="margin-bottom:4px">Link Family Wallets</h3>
-          <p style="font-size:12px;color:var(--ink-soft);margin-bottom:16px">Merge two family codes into one shared wallet. Each family keeps its own code but fees are collected together.</p>
-          <div class="form-row" style="align-items:flex-end;gap:10px">
-            <div class="fg" style="flex:1"><label>Family Code 1</label><input type="text" id="wl_code1" placeholder="e.g. F0101" class="mono" oninput="previewWalletLink()"></div>
-            <div style="font-size:18px;color:var(--ink-faint);padding-bottom:8px">+</div>
-            <div class="fg" style="flex:1"><label>Family Code 2</label><input type="text" id="wl_code2" placeholder="e.g. F0205" class="mono" oninput="previewWalletLink()"></div>
-            <button type="button" class="btn btn-primary" onclick="linkFamilyWallets()" style="margin-bottom:2px">Link Wallets</button>
-          </div>
-          <div id="wl_preview" style="margin-top:12px"></div>
-        </div>
-        <div id="walletLinksCount" style="font-size:12.5px;color:var(--ink-soft);font-weight:600;margin-bottom:10px"></div>
-        <div id="walletLinksBody"></div>
       </div>
     </div>
 
@@ -5051,80 +5035,6 @@ async function loadStudentNotes(){
       +'</div>'
   })
   if($body)$body.innerHTML=html
-}
-// ═══════════ WALLET LINKS ═══════════
-async function loadWalletLinks(){
-  const{data:sts}=await sb.from('students').select('student_id,full_name,father_name,family_code,wallet_family_code').not('wallet_family_code','is',null)
-  const linked=(sts||[]).filter(s=>s.wallet_family_code&&s.wallet_family_code!==s.family_code)
-  const groups={}
-  linked.forEach(s=>{if(!groups[s.wallet_family_code])groups[s.wallet_family_code]=[];groups[s.wallet_family_code].push(s)})
-  const $c=$('walletLinksCount'),$b=$('walletLinksBody')
-  const keys=Object.keys(groups).sort()
-  if($c)$c.textContent=keys.length?keys.length+' linked wallet group'+(keys.length!==1?'s':''):'No linked wallets yet'
-  if(!keys.length){if($b)$b.innerHTML='';return}
-  let html=''
-  for(const wc of keys){
-    const members=groups[wc]
-    const primary=wc
-    const memberCodes=[...new Set(members.map(s=>s.family_code))].join(', ')
-    html+='<div class="card" style="padding:14px;margin-bottom:10px">'
-      +'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">'
-      +'<div><b style="color:var(--indigo)">Wallet: '+esc(primary)+'</b> <span style="font-size:12px;color:var(--ink-soft)">← linked from '+esc(memberCodes)+'</span></div>'
-      +'<button class="btn btn-ghost btn-sm" style="border-color:#F59E0B;color:#D97706" onclick="unlinkWallet(\''+esc(memberCodes.split(', ')[0])+'\')">Unlink</button>'
-      +'</div>'
-      +'<div style="font-size:12px;color:var(--ink-soft)">'
-      +members.map(s=>esc(s.full_name)+' ('+esc(s.family_code)+') s/o '+esc(s.father_name||'—')).join('<br>')
-      +'</div></div>'
-  }
-  if($b)$b.innerHTML=html
-}
-let _wlTimer=null
-function previewWalletLink(){
-  clearTimeout(_wlTimer)
-  _wlTimer=setTimeout(async()=>{
-    const c1=($('wl_code1')?.value||'').trim().toUpperCase()
-    const c2=($('wl_code2')?.value||'').trim().toUpperCase()
-    const pv=$('wl_preview');if(!pv)return
-    if(!c1&&!c2){pv.innerHTML='';return}
-    let html=''
-    if(c1){
-      const{data}=await sb.from('students').select('full_name,father_name').eq('family_code',c1)
-      html+='<div style="font-size:12px;margin-bottom:6px"><b style="color:var(--indigo)">'+esc(c1)+':</b> '+(data?.length?data.map(s=>esc(s.full_name)+' s/o '+esc(s.father_name||'—')).join(', '):'<span style="color:var(--danger)">Not found</span>')+'</div>'
-    }
-    if(c2){
-      const{data}=await sb.from('students').select('full_name,father_name').eq('family_code',c2)
-      html+='<div style="font-size:12px"><b style="color:var(--indigo)">'+esc(c2)+':</b> '+(data?.length?data.map(s=>esc(s.full_name)+' s/o '+esc(s.father_name||'—')).join(', '):'<span style="color:var(--danger)">Not found</span>')+'</div>'
-    }
-    pv.innerHTML=html
-  },400)
-}
-async function linkFamilyWallets(){
-  const c1=($('wl_code1')?.value||'').trim().toUpperCase()
-  const c2=($('wl_code2')?.value||'').trim().toUpperCase()
-  if(!c1||!c2){toast('Enter both family codes','error');return}
-  if(c1===c2){toast('Cannot link a family to itself','error');return}
-  const{data:s1}=await sb.from('students').select('student_id,full_name,family_code,wallet_family_code').eq('family_code',c1)
-  const{data:s2}=await sb.from('students').select('student_id,full_name,family_code,wallet_family_code').eq('family_code',c2)
-  if(!s1?.length){toast('No students found with code '+c1,'error');return}
-  if(!s2?.length){toast('No students found with code '+c2,'error');return}
-  const primary=c1
-  const ids2=(s2||[]).map(s=>s.student_id)
-  const{error}=await sb.from('students').update({wallet_family_code:primary}).in('student_id',ids2)
-  if(error){toast('Failed: '+error.message,'error');return}
-  const ids1=(s1||[]).map(s=>s.student_id)
-  await sb.from('students').update({wallet_family_code:primary}).in('student_id',ids1)
-  toast(c2+' wallet linked to '+c1,'success')
-  $('wl_code1').value='';$('wl_code2').value=''
-  loadWalletLinks()
-}
-async function unlinkWallet(familyCode){
-  const{data:sts}=await sb.from('students').select('student_id,family_code').eq('family_code',familyCode)
-  if(!sts?.length)return
-  const ids=sts.map(s=>s.student_id)
-  const{error}=await sb.from('students').update({wallet_family_code:familyCode}).in('student_id',ids)
-  if(error){toast('Failed: '+error.message,'error');return}
-  toast(familyCode+' wallet unlinked','success')
-  loadWalletLinks()
 }
 function openUploadPhotoModal(){
   _photoPicked=null
