@@ -4880,6 +4880,14 @@ async function deleteFlagEntryFromList(flagId,studentId){
   if(!anyPending?.length) await sb.from('students').update({flagged:false,flag_notes:null}).eq('student_id',studentId)
   toast('Flag entry deleted','success');loadFlagLog()
 }
+async function revertFlagToPending(flagId,studentId){
+  if(!confirm('Revert this flag back to Pending? Teachers will see it again.'))return
+  const{data:r}=await sb.from('profile_flag_log').select('flag_notes').eq('id',flagId).maybeSingle()
+  const{error}=await sb.from('profile_flag_log').update({status:'pending',resolved_by:null,resolved_by_type:null,resolved_at:null,changes_made:null,resolve_notes:null}).eq('id',flagId)
+  if(error){toast('Failed: '+error.message,'error');return}
+  await sb.from('students').update({flagged:true,flag_notes:r?.flag_notes||null}).eq('student_id',studentId)
+  toast('Flag reverted to Pending','success');loadFlagLog()
+}
 function populateFlagClassFilter(){
   const sel=$('flagClassFilter');if(!sel||sel.options.length>1)return
   sel.innerHTML='<option value="">All Classes</option>'+ALL_CLASSES.filter(c=>c.is_active).map(c=>'<option value="'+c.class_id+'">'+esc(c.name)+'</option>').join('')
@@ -4942,7 +4950,7 @@ async function loadFlagLog(){
   if(sids.length){
     const{data:sts}=await sb.from('students').select('student_id,full_name,father_name').in('student_id',sids)
     ;(sts||[]).forEach(s=>sMap[s.student_id]=s)
-    const{data:enr}=await sb.from('student_enrollments').select('student_id,roll_no,classes(name),class_sections(name)').eq('session_id',SESS?.session_id||'').eq('status','active').in('student_id',sids)
+    const{data:enr}=await sb.from('student_enrollments').select('enrollment_id,student_id,roll_no,classes(name),class_sections(name)').eq('session_id',SESS?.session_id||'').eq('status','active').in('student_id',sids)
     ;(enr||[]).forEach(e=>enrollMap[e.student_id]=e)
   }
   const tids=[...new Set(rows.map(r=>r.resolved_by).filter(Boolean))]
@@ -4976,11 +4984,16 @@ async function loadFlagLog(){
         resolveHtml+='</div>'
       }
     }
-    return '<div class="card" style="padding:16px;margin-bottom:10px"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><div style="font-weight:700;font-size:14px">'+rollBadge+esc(st.full_name||'Unknown Student')+'<span style="font-weight:400;color:var(--ink-soft);font-size:12px;margin-left:8px">s/o '+esc(st.father_name||'—')+'</span>'+classLabel+'</div>'+badge+'</div>'
+    const nameLink=en.enrollment_id?'<a href="#" onclick="event.preventDefault();openProfile(\''+esc(en.enrollment_id)+'\')" style="color:var(--indigo);text-decoration:none;font-weight:700">'+esc(st.full_name||'Unknown Student')+'</a>':'<span style="font-weight:700">'+esc(st.full_name||'Unknown Student')+'</span>'
+    let resolveNotesHtml=''
+    if(!isPending&&r.resolve_notes){resolveNotesHtml='<div style="margin-top:6px;font-size:12px;background:#EFF6FF;padding:8px 12px;border-radius:var(--radius-sm);color:#1E40AF"><b>Teacher\'s note:</b> '+esc(r.resolve_notes)+'</div>'}
+    const revertBtn=isPending?'':'<button type="button" onclick="revertFlagToPending(\''+esc(r.id)+'\',\''+esc(r.student_id)+'\')" style="background:none;border:1px solid #F59E0B;color:#D97706;font-size:11px;font-weight:700;padding:4px 10px;border-radius:6px;cursor:pointer">Revert to Pending</button>'
+    return '<div class="card" style="padding:16px;margin-bottom:10px"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><div style="font-size:14px">'+rollBadge+nameLink+'<span style="font-weight:400;color:var(--ink-soft);font-size:12px;margin-left:8px">s/o '+esc(st.father_name||'—')+'</span>'+classLabel+'</div>'+badge+'</div>'
       +'<div style="font-size:12px;color:var(--ink-soft)">Flagged by <b>'+esc(flaggedBy)+'</b> on '+flaggedAt+'</div>'
       +(r.flag_notes?'<div style="margin-top:6px;font-size:12.5px;background:#FEF9C3;padding:8px 12px;border-radius:var(--radius-sm);color:#92400E">'+esc(r.flag_notes)+'</div>':'')
-      +resolveHtml
+      +resolveHtml+resolveNotesHtml
       +'<div style="display:flex;gap:8px;margin-top:10px;justify-content:flex-end">'
+      +revertBtn
       +'<button type="button" onclick="editFlagEntry(\''+esc(r.id)+'\',\''+esc(r.student_id)+'\')" style="background:none;border:1px solid var(--line);color:var(--indigo);font-size:11px;font-weight:700;padding:4px 10px;border-radius:6px;cursor:pointer">Edit</button>'
       +'<button type="button" onclick="deleteFlagEntryFromList(\''+esc(r.id)+'\',\''+esc(r.student_id)+'\')" style="background:none;border:1px solid #FCA5A5;color:#DC2626;font-size:11px;font-weight:700;padding:4px 10px;border-radius:6px;cursor:pointer">Delete</button>'
       +'</div></div>'
