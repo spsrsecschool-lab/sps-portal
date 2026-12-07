@@ -3063,6 +3063,18 @@ async function _confirmAllocSave(){
         dbAllocs.push({payment_id:bundleID,enrollment_id:a.enrollment_id,head:HEAD_PREV,amount:Math.round(a.amount*100)/100,payment_date:a.payment_date});
       });
 
+      if(!dbAllocs.length&&!prevAllocs.some(a=>a.source==='prevbal_payment')){
+        // Only shortfall (or nothing) — no money changed hands, just adjust prevBalance
+        for(const pa of prevAllocs.filter(a=>a.source==='shortfall')){
+          const amt=Math.round(pa.amount*100)/100;
+          const stu=students.find(s=>s.enrollment_id===pa.enrollment_id);
+          const cur=stu?(parseFloat(stu.prevBalance)||0):0;
+          await setPrevBalance(pa.enrollment_id,cur+amt);
+          await addLedgerEntry(pa.enrollment_id, bundle.date, `Backlog shortfall: cash ${fmtINR(bundle.cashEntered)}, dues ${fmtINR(bundle.total)}, arrears ${fmtINR(amt)}`, amt, null);
+        }
+        continue;
+      }
+
       const{error:e1}=await sb.from('payments').insert({
         payment_id:bundleID,enrollment_id:null,session_id:viewSession,
         family_code:fCode,amount:Math.round(bundle.cashEntered*100)/100,
@@ -3070,8 +3082,10 @@ async function _confirmAllocSave(){
         recorded_by:ME,remarks:'Backlog',allocation_strategy:'BACKLOG'
       });
       if(e1) throw e1;
-      const{error:e2}=await sb.from('payment_allocations').insert(dbAllocs);
-      if(e2){await sb.from('payments').delete().eq('payment_id',bundleID);throw e2}
+      if(dbAllocs.length){
+        const{error:e2}=await sb.from('payment_allocations').insert(dbAllocs);
+        if(e2){await sb.from('payments').delete().eq('payment_id',bundleID);throw e2}
+      }
 
       for(const pa of prevAllocs){
         const amt=Math.round(pa.amount*100)/100;
