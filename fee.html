@@ -3313,7 +3313,8 @@ async function blSaveOverride(eid, fCode, btnEl){
 //  WALLET LINKS
 // ══════════════════════════════════════════════
 async function loadWalletLinks(){
-  const{data:sts}=await sb.from('students').select('student_id,full_name,father_name,family_code,wallet_family_code').not('wallet_family_code','is',null);
+  const{data:sts,error:wlErr}=await sb.from('students').select('student_id,full_name,father_name,family_code,wallet_family_code').not('wallet_family_code','is',null);
+  if(wlErr){const $b=$('walletLinksBody');if($b)$b.innerHTML='<div class="card" style="padding:16px;color:var(--red);font-size:13px">⚠ wallet_family_code column missing. Run: <code>ALTER TABLE students ADD COLUMN IF NOT EXISTS wallet_family_code text;</code></div>';return}
   const linked=(sts||[]).filter(s=>s.wallet_family_code&&s.wallet_family_code!==s.family_code);
   const groups={};
   linked.forEach(s=>{if(!groups[s.wallet_family_code])groups[s.wallet_family_code]=[];groups[s.wallet_family_code].push(s)});
@@ -3361,8 +3362,9 @@ async function linkFamilyWallets(){
   const c2=($('wl_code2')?.value||'').trim().toUpperCase();
   if(!c1||!c2){toast('Enter both family codes','error');return}
   if(c1===c2){toast('Cannot link a family to itself','error');return}
-  const{data:s1}=await sb.from('students').select('student_id,full_name,family_code,wallet_family_code').eq('family_code',c1);
-  const{data:s2}=await sb.from('students').select('student_id,full_name,family_code,wallet_family_code').eq('family_code',c2);
+  const{data:s1,error:e1}=await sb.from('students').select('student_id,full_name,family_code,wallet_family_code').eq('family_code',c1);
+  const{data:s2,error:e2}=await sb.from('students').select('student_id,full_name,family_code,wallet_family_code').eq('family_code',c2);
+  if(e1||e2){toast('DB error — wallet_family_code column may not exist. Run the pending SQL.','error');console.error(e1||e2);return}
   if(!s1?.length){toast('No students found with code '+c1,'error');return}
   if(!s2?.length){toast('No students found with code '+c2,'error');return}
   const ids2=(s2||[]).map(s=>s.student_id);
