@@ -202,12 +202,17 @@
   .readm-sno-input{width:90px;font-family:var(--mono);text-align:center;padding:5px 6px}
   #bootOverlay{position:fixed;inset:0;background:var(--bg);z-index:30000;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:14px}
   #bootOverlay .spin{width:38px;height:38px;border:3px solid var(--border);border-top-color:var(--accent);border-radius:50%;animation:spin .8s linear infinite}
+  #savingOverlay{position:fixed;inset:0;background:rgba(0,0,0,.7);backdrop-filter:blur(3px);z-index:25000;display:none;align-items:center;justify-content:center;flex-direction:column;gap:12px}
+  #savingOverlay.active{display:flex}
+  #savingOverlay .so-spin{width:36px;height:36px;border:3px solid rgba(255,255,255,.2);border-top-color:var(--accent);border-radius:50%;animation:spin .7s linear infinite}
+  #savingOverlay .so-text{color:#fff;font-size:14px;font-weight:500;letter-spacing:.02em}
   @keyframes spin{to{transform:rotate(360deg)}}
   @media print{#sidebar,.topbar,.btn{display:none!important}#main{margin-left:0}.page.active{display:block!important}}
 </style>
 </head>
 <body>
 <div id="bootOverlay"><div class="spin"></div><div class="text-muted">Loading fee portal…</div></div>
+<div id="savingOverlay"><div class="so-spin"></div><div class="so-text" id="savingOverlayText">Saving…</div></div>
 <aside id="sidebar">
   <div class="logo"><h1>Fee Portal</h1><p>Shiv Public School</p></div>
   <nav>
@@ -679,6 +684,8 @@ function updateStatus(state){
   const [c,t]=map[state]||map.offline;
   dot.style.background=c; txt.textContent=t; txt.style.color=c;
 }
+function showSaving(msg){$('savingOverlayText').textContent=msg||'Saving…';$('savingOverlay').classList.add('active')}
+function hideSaving(){$('savingOverlay').classList.remove('active')}
 
 let appTheme=loadData('appTheme','dark');
 function applyTheme(){
@@ -1023,11 +1030,11 @@ async function cleanupBundlePrevBalance(bID){
   if(!entries||!entries.length)return;
   const byEnr={};
   entries.forEach(e=>{byEnr[e.enrollment_id]=(byEnr[e.enrollment_id]||0)+(+e.amount||0)});
-  for(const eid in byEnr){
+  await Promise.all(Object.entries(byEnr).map(([eid,total])=>{
     const stu=students.find(s=>s.enrollment_id===eid);
     const cur=stu?(parseFloat(stu.prevBalance)||0):0;
-    await setPrevBalance(eid, cur-byEnr[eid]);
-  }
+    return setPrevBalance(eid, cur-total);
+  }));
   await sb.from('prev_balance_ledger').delete().eq('payment_id',bID);
 }
 
@@ -2037,6 +2044,7 @@ async function submitFamilyPayment(){
     btn.disabled=false; updateFamilyLock();
     return;
   }
+  showSaving('Saving bundle…');
   await _commitBundle(bundleID,datetime,txnEntries,totalProcessed,remarks,strategy,shortfallOps);
 }
 
@@ -2073,14 +2081,16 @@ async function _commitBundle(bundleID,datetime,txnEntries,totalProcessed,remarks
     const {error:e2}=await sb.from('payment_allocations').insert(rows);
     if(e2){ await sb.from('payments').delete().eq('payment_id',bundleID); throw e2 }
 
-    // 3. Shortfalls pushed to prev balance + ledger
+    // 3. Shortfalls pushed to prev balance + ledger (parallelized)
     if(shortfallOps&&shortfallOps.length){
-      for(const op of shortfallOps){
-        const stu=students.find(s=>s.enrollment_id===op.eid);
+      const sfByEid={};
+      shortfallOps.forEach(op=>{sfByEid[op.eid]=(sfByEid[op.eid]||0)+op.amt});
+      await Promise.all(Object.entries(sfByEid).map(([eid,totalAmt])=>{
+        const stu=students.find(s=>s.enrollment_id===eid);
         const cur=stu?(parseFloat(stu.prevBalance)||0):0;
-        await setPrevBalance(op.eid,cur+op.amt);
-        await addLedgerEntry(op.eid,datetime.slice(0,10),op.source,op.amt,bundleID);
-      }
+        return setPrevBalance(eid,cur+totalAmt);
+      }));
+      await Promise.all(shortfallOps.map(op=>addLedgerEntry(op.eid,datetime.slice(0,10),op.source,op.amt,bundleID)));
     }
 
     // 4. Annual → Previous Balance auto carry-forward.
@@ -2093,28 +2103,26 @@ async function _commitBundle(bundleID,datetime,txnEntries,totalProcessed,remarks
       const now=new Date();
       const afterApril=(now.getMonth()>=4) || (now.getFullYear()>currentSession.split('-')[0]*1);
       if(afterApril){
+        const carryOps=[];
         for(const stu of activeSiblings){
-          const dues=getTotalDues(stu);          // computed from stale payments (pre-bundle)
-          const aprilMt=monthlyTuitionForMonth(stu,0);         // April index
-          // Amounts paid IN THIS bundle (txnEntries carry .total + .month), which
-          // aren't in the loaded `payments` array yet.
+          const dues=getTotalDues(stu);
+          const aprilMt=monthlyTuitionForMonth(stu,0);
           const inThisBundleApril=(txnEntries||[]).filter(e=>e.enrollment_id===stu.enrollment_id&&e.month==='April').reduce((s,e)=>s+(e.total||0),0);
           const annualPaidThisBundle=(txnEntries||[]).filter(e=>e.enrollment_id===stu.enrollment_id&&e.month===HEAD_ANNUAL).reduce((s,e)=>s+(e.total||0),0);
           const aprilPaid=payments.filter(p=>p.enrollment_id===stu.enrollment_id&&p.month==='April').reduce((s,p)=>s+(p.tuition||0),0)+inThisBundleApril;
           const aprilWaived=getWaivedAmount(stu,'April');
           const aprilCovered=Math.max(0,aprilMt-aprilWaived-aprilPaid)<=0;
           if(!aprilCovered)continue;
-          // Only the annual STILL unpaid after this bundle rolls forward. Without
-          // subtracting what was just paid, a bundle that paid the annual would
-          // wrongly re-insert it AND add it to Prev Balance (double-count).
           const annualRemaining=Math.max(0,(dues.annualDue||0)-annualPaidThisBundle);
           if(annualRemaining<=0)continue;
-          const cur=parseFloat(stu.prevBalance)||0;
-          await setPrevBalance(stu.enrollment_id,cur+annualRemaining);
-          await addLedgerEntry(stu.enrollment_id,datetime.slice(0,10),'Unpaid Annual carry-forward',annualRemaining,bundleID);
-          // Mark the (remaining) annual as satisfied via carry-forward so the
-          // month shows settled while the debt lives in Prev Balance.
-          await sb.from('payment_allocations').insert({payment_id:bundleID,enrollment_id:stu.enrollment_id,head:HEAD_ANNUAL,amount:annualRemaining,payment_date:datetime.slice(0,10)});
+          carryOps.push({eid:stu.enrollment_id,amt:annualRemaining,cur:parseFloat(stu.prevBalance)||0});
+        }
+        if(carryOps.length){
+          await Promise.all(carryOps.map(op=>setPrevBalance(op.eid,op.cur+op.amt)));
+          await Promise.all(carryOps.map(op=>Promise.all([
+            addLedgerEntry(op.eid,datetime.slice(0,10),'Unpaid Annual carry-forward',op.amt,bundleID),
+            sb.from('payment_allocations').insert({payment_id:bundleID,enrollment_id:op.eid,head:HEAD_ANNUAL,amount:op.amt,payment_date:datetime.slice(0,10)})
+          ])));
         }
       }
     }catch(carryErr){ console.warn('[carry-forward] skipped:',carryErr) }
@@ -2137,6 +2145,7 @@ async function _commitBundle(bundleID,datetime,txnEntries,totalProcessed,remarks
     updateStatus('offline');
     toast('Save failed: '+(err.message||err),'error');
   }finally{
+    hideSaving();
     btn.disabled=false;
     updateFamilyLock();
   }
@@ -2204,6 +2213,7 @@ async function deleteBundle(bID,isCounter=false){
     'This permanently deletes ALL allocation rows created during that save, and reverses any shortfall pushed to Previous Balance.',
     [bID],'✓ Void Bundle','✕ Cancel');
   if(!ok)return;
+  showSaving('Voiding bundle…');
   updateStatus('saving');
   try{
     await cleanupBundlePrevBalance(bID);
@@ -2220,12 +2230,13 @@ async function deleteBundle(bID,isCounter=false){
       renderTransactions();
     }
     updateStatus('connected');
-  }catch(e){ updateStatus('offline'); toast('Void failed: '+(e.message||e),'error') }
+  }catch(e){ updateStatus('offline'); toast('Void failed: '+(e.message||e),'error') }finally{ hideSaving() }
 }
 
 async function deleteTxnMaster(allocId,isCounter=false){
   const ok=await showConfirm('Void This Row?','Permanently delete this single allocation row from its bundle.',[],'✓ Void Row','✕ Cancel');
   if(!ok)return;
+  showSaving('Voiding row…');
   updateStatus('saving');
   try{
     const alloc=payments.find(p=>p.id===allocId);
@@ -2254,7 +2265,7 @@ async function deleteTxnMaster(allocId,isCounter=false){
       else if(cur==='profile'&&profileEid) renderProfile(profileEid);
     }
     updateStatus('connected');
-  }catch(e){ updateStatus('offline'); toast('Void failed: '+(e.message||e),'error') }
+  }catch(e){ updateStatus('offline'); toast('Void failed: '+(e.message||e),'error') }finally{ hideSaving() }
 }
 
 // ══════════════════════════════════════════════
@@ -3058,11 +3069,18 @@ async function _confirmAllocSave(){
   if(!activeBundles.length){toast('All amounts are zero','error');return}
 
   $('backlogFamilyModal').style.display='none';
+  showSaving('Saving backlog…');
   updateStatus('saving');
 
   try{
+    // Pre-generate all bundle IDs in one query instead of per-bundle
+    const prefix=`B${getYear()}${fCode}`;
+    const {data:existingBids}=await sb.from('payments').select('payment_id').like('payment_id',prefix+'%');
+    let maxSeq=0;
+    (existingBids||[]).forEach(r=>{const n=parseInt(String(r.payment_id).slice(prefix.length))||0;if(n>maxSeq)maxSeq=n});
+
     for(const bundle of activeBundles){
-      const bundleID=await getNextBundleSeq(fCode);
+      const bundleID=prefix+String(++maxSeq).padStart(3,'0');
       const txnCheck=bundle.allocs.filter(a=>TUITION_HEADS.includes(a.head)).map(a=>({enrollment_id:a.enrollment_id,month:a.head,total:1}));
       if(txnCheck.length){
         const dupes=await checkDuplicateMonths(txnCheck);
@@ -3078,17 +3096,24 @@ async function _confirmAllocSave(){
       });
 
       if(!dbAllocs.length&&!prevAllocs.some(a=>a.source==='prevbal_payment')){
-        // Only shortfall (or nothing) — no money changed hands, just adjust prevBalance
-        for(const pa of prevAllocs.filter(a=>a.source==='shortfall')){
-          const amt=Math.round(pa.amount*100)/100;
-          const stu=students.find(s=>s.enrollment_id===pa.enrollment_id);
-          const cur=stu?(parseFloat(stu.prevBalance)||0):0;
-          await setPrevBalance(pa.enrollment_id,cur+amt);
-          await addLedgerEntry(pa.enrollment_id, bundle.date, `Backlog shortfall: cash ${fmtINR(bundle.cashEntered)}, dues ${fmtINR(bundle.total)}, arrears ${fmtINR(amt)}`, amt, null);
+        const sfAllocs=prevAllocs.filter(a=>a.source==='shortfall');
+        if(sfAllocs.length){
+          const sfByEid={};
+          sfAllocs.forEach(pa=>{const amt=Math.round(pa.amount*100)/100;sfByEid[pa.enrollment_id]=(sfByEid[pa.enrollment_id]||0)+amt});
+          await Promise.all(Object.entries(sfByEid).map(([eid,total])=>{
+            const stu=students.find(s=>s.enrollment_id===eid);
+            const cur=stu?(parseFloat(stu.prevBalance)||0):0;
+            return setPrevBalance(eid,cur+total);
+          }));
+          await Promise.all(sfAllocs.map(pa=>{
+            const amt=Math.round(pa.amount*100)/100;
+            return addLedgerEntry(pa.enrollment_id, bundle.date, `Backlog shortfall: cash ${fmtINR(bundle.cashEntered)}, dues ${fmtINR(bundle.total)}, arrears ${fmtINR(amt)}`, amt, null);
+          }));
         }
         continue;
       }
 
+      // Insert bundle + allocations in parallel
       const{error:e1}=await sb.from('payments').insert({
         payment_id:bundleID,enrollment_id:null,session_id:viewSession,
         family_code:fCode,amount:Math.round(bundle.cashEntered*100)/100,
@@ -3101,17 +3126,28 @@ async function _confirmAllocSave(){
         if(e2){await sb.from('payments').delete().eq('payment_id',bundleID);throw e2}
       }
 
-      for(const pa of prevAllocs){
-        const amt=Math.round(pa.amount*100)/100;
-        if(pa.source==='shortfall'){
-          const stu=students.find(s=>s.enrollment_id===pa.enrollment_id);
+      // Parallel prevBalance ops: group shortfalls by eid, then batch
+      const sfAllocs=prevAllocs.filter(a=>a.source==='shortfall');
+      const ppAllocs=prevAllocs.filter(a=>a.source==='prevbal_payment');
+      if(sfAllocs.length){
+        const sfByEid={};
+        sfAllocs.forEach(pa=>{sfByEid[pa.enrollment_id]=(sfByEid[pa.enrollment_id]||0)+Math.round(pa.amount*100)/100});
+        await Promise.all(Object.entries(sfByEid).map(([eid,total])=>{
+          const stu=students.find(s=>s.enrollment_id===eid);
           const cur=stu?(parseFloat(stu.prevBalance)||0):0;
-          await setPrevBalance(pa.enrollment_id,cur+amt);
-          await addLedgerEntry(pa.enrollment_id, bundle.date, `Backlog shortfall: cash ${fmtINR(bundle.cashEntered)}, dues ${fmtINR(bundle.total)}, arrears ${fmtINR(amt)}`, amt, bundleID);
-        } else if(pa.source==='prevbal_payment'){
-          await addLedgerEntry(pa.enrollment_id, bundle.date, `Backlog prev balance payment: cash ${fmtINR(bundle.cashEntered)}, dues ${fmtINR(bundle.total)}, paid ${fmtINR(amt)} toward arrears`, -amt, bundleID);
-        }
+          return setPrevBalance(eid,cur+total);
+        }));
       }
+      await Promise.all([
+        ...sfAllocs.map(pa=>{
+          const amt=Math.round(pa.amount*100)/100;
+          return addLedgerEntry(pa.enrollment_id, bundle.date, `Backlog shortfall: cash ${fmtINR(bundle.cashEntered)}, dues ${fmtINR(bundle.total)}, arrears ${fmtINR(amt)}`, amt, bundleID);
+        }),
+        ...ppAllocs.map(pa=>{
+          const amt=Math.round(pa.amount*100)/100;
+          return addLedgerEntry(pa.enrollment_id, bundle.date, `Backlog prev balance payment: cash ${fmtINR(bundle.cashEntered)}, dues ${fmtINR(bundle.total)}, paid ${fmtINR(amt)} toward arrears`, -amt, bundleID);
+        })
+      ]);
     }
 
     const totalAllocs=activeBundles.reduce((s,b)=>s+b.allocs.length,0);
@@ -3122,7 +3158,7 @@ async function _confirmAllocSave(){
     _blPendingAllocs=null;
     renderBacklog();
     updateStatus('connected');
-  }catch(e){updateStatus('offline');toast('Save failed: '+(e.message||e),'error')}
+  }catch(e){updateStatus('offline');toast('Save failed: '+(e.message||e),'error')}finally{hideSaving()}
 }
 
 function _blUpdateSummary(){
