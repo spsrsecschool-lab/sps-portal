@@ -2374,9 +2374,10 @@ function resolveStudentFlag(studentId){
   const flagNote=s?.flag_notes?'<div style="background:#FEF9C3;border:1px solid #FACC15;border-radius:6px;padding:8px 12px;font-size:12px;color:#713F12;margin-bottom:12px"><strong>Flag reason:</strong> '+esc(s.flag_notes)+'</div>':''
   const body=flagNote
     +'<div style="margin-bottom:12px"><label style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--ink-soft);display:block;margin-bottom:6px">Was the requested action performed?</label>'
-    +'<div style="display:flex;gap:8px">'
-    +'<button id="rf_yes" type="button" onclick="document.getElementById(\'rf_yes\').style.background=\'var(--grn)\';document.getElementById(\'rf_yes\').style.color=\'#fff\';document.getElementById(\'rf_no\').style.background=\'transparent\';document.getElementById(\'rf_no\').style.color=\'var(--ink-soft)\';window._rfActionDone=true" style="padding:6px 16px;border-radius:6px;border:1.5px solid var(--grn);font-weight:700;font-size:12px;cursor:pointer;font-family:var(--font);background:var(--grn);color:#fff">Yes</button>'
-    +'<button id="rf_no" type="button" onclick="document.getElementById(\'rf_no\').style.background=\'var(--danger)\';document.getElementById(\'rf_no\').style.color=\'#fff\';document.getElementById(\'rf_yes\').style.background=\'transparent\';document.getElementById(\'rf_yes\').style.color=\'var(--ink-soft)\';window._rfActionDone=false" style="padding:6px 16px;border-radius:6px;border:1.5px solid var(--danger);font-weight:700;font-size:12px;cursor:pointer;font-family:var(--font);background:transparent;color:var(--ink-soft)">No</button>'
+    +'<div style="display:flex;gap:8px;flex-wrap:wrap">'
+    +'<button id="rf_yes" type="button" onclick="rfPickAction(\'yes\')" style="padding:6px 16px;border-radius:6px;border:1.5px solid var(--grn);font-weight:700;font-size:12px;cursor:pointer;font-family:var(--font);background:var(--grn);color:#fff">Yes</button>'
+    +'<button id="rf_partial" type="button" onclick="rfPickAction(\'partial\')" style="padding:6px 16px;border-radius:6px;border:1.5px solid #F59E0B;font-weight:700;font-size:12px;cursor:pointer;font-family:var(--font);background:transparent;color:var(--ink-soft)">Partially</button>'
+    +'<button id="rf_no" type="button" onclick="rfPickAction(\'no\')" style="padding:6px 16px;border-radius:6px;border:1.5px solid var(--danger);font-weight:700;font-size:12px;cursor:pointer;font-family:var(--font);background:transparent;color:var(--ink-soft)">No</button>'
     +'</div></div>'
     +'<div style="margin-bottom:8px"><label style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--ink-soft);display:block;margin-bottom:6px">Teacher\'s Notes <span style="font-weight:400;text-transform:none;letter-spacing:0">(optional)</span></label>'
     +'<textarea id="rf_notes" rows="3" style="width:100%;font-size:13px;padding:10px;border:1.5px solid var(--line);border-radius:var(--radius-sm);resize:vertical;font-family:var(--font);box-sizing:border-box" placeholder="Add notes about the resolution..."></textarea>'
@@ -2388,15 +2389,16 @@ function resolveStudentFlag(studentId){
     +'</span>'
     +'<button type="button" class="btn btn-soft btn-sm" onclick="rfCleanupNote()" id="rf_ai_btn" style="margin-left:auto"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:4px;vertical-align:middle"><path d="M12 2l1.09 3.26L16 6l-2.91.74L12 10l-1.09-3.26L8 6l2.91-.74L12 2z"/><path d="M5 15l.54 1.63L7 17.17l-1.46.37L5 19.17l-.54-1.63L3 17.17l1.46-.37L5 15z"/><path d="M19 11l.54 1.63L21 13.17l-1.46.37L19 15.17l-.54-1.63L17 13.17l1.46-.37L19 11z"/></svg>AI Cleanup</button>'
     +'</div></div>'
-  window._rfActionDone=true
+  window._rfActionDone='yes'
   const foot='<button class="btn btn-ghost" onclick="closeModal();openStudentProfile(CLASS_STUDENTS.find(x=>x.students?.student_id===\''+esc(studentId)+'\'))">Cancel</button>'
     +'<button class="btn btn-primary" onclick="_doResolveFlag(\''+esc(studentId)+'\')">Resolve Flag</button>'
   openModal('Resolve Flag',body,foot)
 }
 async function _doResolveFlag(studentId){
   const notes=($('rf_notes')?.value||'').trim()
-  const actionDone=window._rfActionDone!==false
-  const resolveNotes=(actionDone?'Action performed.':'Action not performed.')+(notes?' '+notes:'')
+  const ad=window._rfActionDone||'yes'
+  const prefix=ad==='yes'?'Action performed.':ad==='partial'?'Action partially performed.':'Action not performed.'
+  const resolveNotes=prefix+(notes?' '+notes:'')
   const{error}=await sb.from('students').update({flagged:false,flag_notes:null}).eq('student_id',studentId)
   if(error){toast('Failed: '+error.message,'error');return}
   const{data:pending}=await sb.from('profile_flag_log').select('id').eq('student_id',studentId).eq('status','pending').order('flagged_at',{ascending:false}).limit(1)
@@ -4942,6 +4944,11 @@ function spStopVoice(){
 
 // ═══════════ RESOLVE FLAG VOICE / AI ═══════════
 let _rfRecognition=null,_rfVoiceLang='en-IN'
+function rfPickAction(v){
+  window._rfActionDone=v
+  const cols={yes:['var(--grn)','var(--grn)'],partial:['#F59E0B','#F59E0B'],no:['var(--danger)','var(--danger)']}
+  ;['yes','partial','no'].forEach(k=>{const b=$('rf_'+k);if(!b)return;if(k===v){b.style.background=cols[k][0];b.style.color='#fff'}else{b.style.background='transparent';b.style.color='var(--ink-soft)'}})
+}
 function rfSetLang(lang){
   _rfVoiceLang=lang
   const en=$('rf_lang_en'),hi=$('rf_lang_hi')
