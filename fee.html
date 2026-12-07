@@ -879,6 +879,7 @@ async function loadAll(){
       stream_id:     e.stream_id,
       stream:        STREAMS.find(x=>x.stream_id===e.stream_id)?.name||null,
       familyCode:    e.students.family_code,
+      walletCode:    e.students.wallet_family_code||e.students.family_code,
       annualOverride:  e.annual_override,
       tuitionOverride: e.tuition_override,
       session:       e.session_id,
@@ -1034,8 +1035,8 @@ async function cleanupBundlePrevBalance(bID){
 //  DUES COMPUTATION   (keyed on enrollment_id — s_no may be NULL)
 // ══════════════════════════════════════════════
 function siblingsOf(stu){
-  if(!stu.familyCode) return [stu];
-  return students.filter(s=>s.familyCode===stu.familyCode);
+  if(!stu.walletCode) return [stu];
+  return students.filter(s=>s.walletCode===stu.walletCode);
 }
 // Eldest first: higher class first, then by s_no (nulls last)
 function sortSiblings(list){
@@ -1052,14 +1053,14 @@ function sortSiblings(list){
 // is shown/managed on ONE profile — the eldest sibling's — so it isn't duplicated
 // or edited in multiple places. Eldest = highest class (sortSiblings ranks that
 // way), with the built-in tiebreak so the choice is stable.
-function getEldestOfFamily(familyCode){
-  if(!familyCode)return null;
-  const fam=students.filter(s=>s.familyCode===familyCode);
+function getEldestOfFamily(walletCode){
+  if(!walletCode)return null;
+  const fam=students.filter(s=>s.walletCode===walletCode);
   if(!fam.length)return null;
   return sortSiblings(fam)[0];
 }
 function isEldestOfFamily(stu){
-  const eld=getEldestOfFamily(stu?.familyCode);
+  const eld=getEldestOfFamily(stu?.walletCode);
   return eld ? eld.enrollment_id===stu.enrollment_id : true;   // solo student = eldest by default
 }
 
@@ -1076,7 +1077,7 @@ function getMonthlyTuition(stu){
   if(stu.tuitionOverride!==null&&stu.tuitionOverride!==undefined&&stu.tuitionOverride!=='')
     return parseFloat(stu.tuitionOverride);
   const base=feeFor(stu).tuition;
-  if(!stu.familyCode) return base;
+  if(!stu.walletCode) return base;
   const sibs=siblingsOf(stu);
   if(sibs.length<3) return base;
   const sorted=sortSiblings(sibs);
@@ -1104,7 +1105,7 @@ function monthlyTuitionForMonth(stu, monthIdx){
   if(stu.tuitionOverride!==null&&stu.tuitionOverride!==undefined&&stu.tuitionOverride!=='')
     return parseFloat(stu.tuitionOverride);
   const base=feeFor(stu).tuition;
-  if(!stu.familyCode) return base;
+  if(!stu.walletCode) return base;
   const sibs=siblingsOf(stu);
   if(sibs.length<3) return base;
   const sorted=sortSiblings(sibs);
@@ -1199,7 +1200,7 @@ function getTodayTotal(){
 }
 
 function getFamilyPrevBalance(fCode){
-  const fam=students.filter(s=>s.familyCode===fCode);
+  const fam=students.filter(s=>s.walletCode===fCode);
   const eids=fam.map(s=>s.enrollment_id);
   let base=0; fam.forEach(s=>base+=parseFloat(s.prevBalance||0));
   const paid=payments.filter(p=>eids.includes(p.enrollment_id)&&p.month===HEAD_PREV)
@@ -1338,13 +1339,14 @@ function searchCounter(q){
     (s.father||'').toLowerCase().includes(ql)
   );
   const families={};
-  res.forEach(s=>{if(!s.familyCode)return;if(!families[s.familyCode])families[s.familyCode]=[];families[s.familyCode].push(s)});
+  res.forEach(s=>{if(!s.walletCode)return;if(!families[s.walletCode])families[s.walletCode]=[];families[s.walletCode].push(s)});
   let html='';
-  for(const fCode in families){
-    const fam=families[fCode];
+  for(const wCode in families){
+    const fam=families[wCode];
+    const codes=[...new Set(fam.map(s=>s.familyCode))].join(', ');
     const names=fam.map(s=>`<span style="color:var(--text)">${esc(s.name)}</span> <span class="text-muted">(${esc(s.cls)})</span>`).join(', ');
-    html+=`<div style="padding:9px 12px;cursor:pointer;border-radius:6px;border-bottom:1px solid var(--border);" onmouseover="this.style.background='var(--surface2)'" onmouseout="this.style.background=''" onclick="selectFamily('${esc(fCode)}')">
-      <div><b style="color:var(--accent)">Family ${esc(fCode)}</b> <span class="text-muted">— ${esc(fam[0].father||'')}</span></div>
+    html+=`<div style="padding:9px 12px;cursor:pointer;border-radius:6px;border-bottom:1px solid var(--border);" onmouseover="this.style.background='var(--surface2)'" onmouseout="this.style.background=''" onclick="selectFamily('${esc(wCode)}')">
+      <div><b style="color:var(--accent)">Family ${esc(codes)}</b> <span class="text-muted">— ${esc(fam[0].father||'')}</span></div>
       <div style="font-size:11px;margin-top:3px;">${names}</div>
     </div>`;
   }
@@ -1353,7 +1355,7 @@ function searchCounter(q){
 
 function selectFamily(fCode){
   activeFamilyCode=fCode;
-  activeSiblings=sortSiblings(students.filter(s=>s.familyCode===fCode));
+  activeSiblings=sortSiblings(students.filter(s=>s.walletCode===fCode));
   if(!activeSiblings.length)return;
   $('counterResults').innerHTML='';
   $('counterSearch').value='';
@@ -2126,7 +2128,7 @@ async function _commitBundle(bundleID,datetime,txnEntries,totalProcessed,remarks
     }
     const fc=activeFamilyCode;
     await loadAll();
-    activeSiblings=sortSiblings(students.filter(s=>s.familyCode===fc));
+    activeSiblings=sortSiblings(students.filter(s=>s.walletCode===fc));
     if(counterMode==='manual') switchCounterMode('manual'); else updateFamilyLock();
     refreshFamilyDues();
     renderFamilyTxns();
@@ -2212,7 +2214,7 @@ async function deleteBundle(bID,isCounter=false){
     const fc=activeFamilyCode;
     await loadAll();
     if(isCounter&&fc){
-      activeSiblings=sortSiblings(students.filter(s=>s.familyCode===fc));
+      activeSiblings=sortSiblings(students.filter(s=>s.walletCode===fc));
       refreshFamilyDues(); renderFamilyTxns();
     } else if(document.querySelector('.page.active')?.id==='page-transactions'){
       renderTransactions();
@@ -2244,7 +2246,7 @@ async function deleteTxnMaster(allocId,isCounter=false){
     const fc=activeFamilyCode;
     await loadAll();
     if(isCounter&&fc){
-      activeSiblings=sortSiblings(students.filter(s=>s.familyCode===fc));
+      activeSiblings=sortSiblings(students.filter(s=>s.walletCode===fc));
       refreshFamilyDues(); renderFamilyTxns();
     } else {
       const cur=document.querySelector('.page.active')?.id.replace('page-','');
@@ -2409,7 +2411,7 @@ async function backFromProfile(){
     // Ensure the wallet shows the just-saved edits, then re-open the family.
     await loadAll();
     goTo('counter');
-    if(students.some(s=>s.familyCode===code)) selectFamily(code);
+    if(students.some(s=>s.walletCode===code)) selectFamily(code);
   } else {
     goTo(rp);
   }
@@ -2487,7 +2489,7 @@ function renderProfileFields(stu,edit){
       ${(()=>{
         const eldest=isEldestOfFamily(stu);
         if(!eldest){
-          const eld=getEldestOfFamily(stu.familyCode);
+          const eld=getEldestOfFamily(stu.walletCode);
           return `<div class="field-val" style="color:var(--muted);font-size:11.5px;font-style:italic">Family balance is tracked under <b>${esc(eld?.name||'the eldest sibling')}</b> — see their profile.</div>`;
         }
         return edit?`<input type="number" inputmode="decimal" id="pf_prevBalance" value="${stu.prevBalance||0}" class="editable">`
@@ -2748,13 +2750,13 @@ function backlogSetAllDates(v){
 function _backlogFamilies(){
   const q=($('backlogFilter')?.value||'').trim().toLowerCase();
   const map={};
-  students.filter(s=>s.familyCode).forEach(s=>{if(!map[s.familyCode])map[s.familyCode]=[];;map[s.familyCode].push(s)});
+  students.filter(s=>s.walletCode).forEach(s=>{if(!map[s.walletCode])map[s.walletCode]=[];map[s.walletCode].push(s)});
   let codes=Object.keys(map).sort();
-  if(q) codes=codes.filter(fc=>{
-    const sibs=map[fc];
-    return fc.toLowerCase().includes(q)||sibs.some(s=>(s.name||'').toLowerCase().includes(q)||(s.father||'').toLowerCase().includes(q));
+  if(q) codes=codes.filter(wc=>{
+    const sibs=map[wc];
+    return wc.toLowerCase().includes(q)||sibs.some(s=>(s.name||'').toLowerCase().includes(q)||(s.father||'').toLowerCase().includes(q)||(s.familyCode||'').toLowerCase().includes(q));
   });
-  return codes.map(fc=>({code:fc,sibs:sortSiblings(students.filter(x=>x.familyCode===fc))}));
+  return codes.map(wc=>({code:wc,sibs:sortSiblings(students.filter(x=>x.walletCode===wc))}));
 }
 
 function renderBacklog(){
@@ -2790,7 +2792,7 @@ function renderBacklog(){
       return `<td style="padding:3px 2px;${bg}"><div style="display:flex;flex-direction:column;gap:2px;align-items:center"><input type="number" inputmode="numeric" data-fc="${esc(f.code)}" data-col="${m}" value="${d[m]||''}" placeholder="${famDueThisMonth||''}" oninput="blUpd(this)" style="width:72px;text-align:right;font-size:12px" title="Due: ${fmtINR(famDueThisMonth)}"><input type="date" data-fc="${esc(f.code)}" data-col="${m}" data-role="date" value="${cellDate}" onchange="blUpdDate(this)" style="width:76px;font-size:10px;padding:1px 2px;border:1px solid var(--border);border-radius:4px;color:var(--text)"></div></td>`;
     }).join('');
     return `<tr data-fc="${esc(f.code)}">
-      <td class="sticky" style="padding:4px 6px;vertical-align:middle"><a onclick="showBacklogFamily('${esc(f.code)}')" style="color:var(--accent);cursor:pointer;font-weight:700;font-size:11px;text-decoration:none" title="Click to edit fee settings">${esc(f.code)}</a></td>
+      <td class="sticky" style="padding:4px 6px;vertical-align:middle"><a onclick="showBacklogFamily('${esc(f.code)}')" style="color:var(--accent);cursor:pointer;font-weight:700;font-size:11px;text-decoration:none" title="Click to edit fee settings">${esc([...new Set(f.sibs.map(s=>s.familyCode))].join(', '))}</a></td>
       <td class="sticky2" style="padding:3px 6px;font-size:10px;line-height:1.4;vertical-align:middle"><b>${esc(f.sibs[0].father||'—')}</b><br>${sibInfo}</td>
       <td style="padding:2px;text-align:center;vertical-align:middle"><input type="number" inputmode="numeric" data-fc="${esc(f.code)}" data-col="annual" value="${d.annual||''}" placeholder="0" oninput="blUpd(this)" style="width:54px;text-align:right;font-size:11px"></td>
       ${mCells}
@@ -3136,7 +3138,7 @@ function _blUpdateSummary(){
 }
 
 function showBacklogFamily(fCode){
-  const sibs=sortSiblings(students.filter(s=>s.familyCode===fCode));
+  const sibs=sortSiblings(students.filter(s=>s.walletCode===fCode));
   if(!sibs.length)return;
   const eldest=getEldestOfFamily(fCode)||sibs[0];
   const prevBal=getFamilyPrevBalance(fCode);
@@ -3231,26 +3233,26 @@ async function blSaveOverride(eid, fCode){
 // ══════════════════════════════════════════════
 function renderFamilyView(){
   const q=($('famSearch').value||'').trim().toLowerCase();
-  const allCodes=[...new Set(students.map(s=>s.familyCode).filter(Boolean))];
+  const allCodes=[...new Set(students.map(s=>s.walletCode).filter(Boolean))];
   let filtered=allCodes;
   if(q){
-    filtered=allCodes.filter(fc=>{
-      const fam=students.filter(s=>s.familyCode===fc);
-      return fc.toLowerCase().includes(q)||fam.some(s=>(s.name||'').toLowerCase().includes(q)||(s.father||'').toLowerCase().includes(q)||String(s.sno||'').includes(q));
+    filtered=allCodes.filter(wc=>{
+      const fam=students.filter(s=>s.walletCode===wc);
+      return wc.toLowerCase().includes(q)||fam.some(s=>(s.name||'').toLowerCase().includes(q)||(s.father||'').toLowerCase().includes(q)||String(s.sno||'').includes(q)||(s.familyCode||'').toLowerCase().includes(q));
     });
   }
   if(!filtered.length){$('familyViewContainer').innerHTML='<p class="text-muted" style="padding:16px">No families found.</p>';return}
   let html=`<div class="table-wrap"><table>
     <thead><tr><th>Family Code</th><th>Father's Name</th><th>Phone</th><th>Children</th><th>Classes</th><th>Total Due</th><th></th></tr></thead><tbody>`;
   filtered.sort().forEach(fc=>{
-    const fam=students.filter(s=>s.familyCode===fc);
+    const fam=students.filter(s=>s.walletCode===fc);
     if(!fam.length)return;
     const rep=fam[0];
     const totalDue=fam.reduce((s,stu)=>s+getTotalDues(stu).total,0);
     const names=fam.map(s=>`${esc(s.name)} (${esc(s.cls)})`).join(', ');
     const pill=totalDue===0?'pill-green':totalDue<2000?'pill-yellow':'pill-red';
     html+=`<tr>
-      <td class="mono" style="color:var(--accent)">${esc(fc)}</td>
+      <td class="mono" style="color:var(--accent)">${esc([...new Set(fam.map(s=>s.familyCode))].join(', '))}</td>
       <td><b>${esc(rep.father||'—')}</b></td>
       <td class="mono">${esc(rep.phone||'—')}${rep.altPhone?`<br><span style="color:var(--muted);font-size:10px">${esc(rep.altPhone)}</span>`:''}</td>
       <td style="font-size:12px">${names}</td>
@@ -3272,14 +3274,15 @@ function renderFamilyProfile(fCode){
   fpCode=fCode; fpEditMode=false;
   $('fp_editToggle').textContent='✎ Edit Family';
   $('fp_saveBtn').style.display='none';
-  const fam=students.filter(s=>s.familyCode===fCode);
+  const fam=students.filter(s=>s.walletCode===fCode);
   if(!fam.length)return;
-  $('fp_title').textContent=`Family ${fCode} — ${fam[0].father||''}`;
+  const codes=[...new Set(fam.map(s=>s.familyCode))].join(', ');
+  $('fp_title').textContent=`Family ${codes} — ${fam[0].father||''}`;
   _renderFamilyProfileFields(false);
 }
 
 function _renderFamilyProfileFields(edit){
-  const fam=students.filter(s=>s.familyCode===fpCode);
+  const fam=students.filter(s=>s.walletCode===fpCode);
   if(!fam.length)return;
   const rep=fam[0];
   $('fp_headerFields').innerHTML = edit ? `
@@ -3377,7 +3380,7 @@ async function saveFamilyProfile(){
   if(!newFather){toast('Father name cannot be empty','error');return}
   updateStatus('saving');
   try{
-    const ids=[...new Set(students.filter(s=>s.familyCode===fpCode).map(s=>s.student_id))];
+    const ids=[...new Set(students.filter(s=>s.walletCode===fpCode).map(s=>s.student_id))];
     const {error}=await sb.from('students').update({father_name:newFather,phone:newPhone||null,alt_phone:newAlt||null}).in('student_id',ids);
     if(error) throw error;
     await sb.from('families').update({primary_contact_phone:newPhone||null}).eq('family_code',fpCode);
