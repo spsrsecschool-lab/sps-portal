@@ -3475,10 +3475,12 @@ function scheduleLiveRefresh(){
 async function buildTodayFinances(iso){
   const sid=SESS?.session_id||''
   const dayStart=iso+'T00:00:00',dayEnd=iso+'T23:59:59'
+  const{data:sessAssessments}=await sb.from('assessments').select('assessment_id').eq('session_id',sid)
+  const assessIds=(sessAssessments||[]).map(a=>a.assessment_id)
   const[tuitionR,examFeeR,examFeesR,miscFeeR,miscFeesR,invR,ppR]=await Promise.all([
     sb.from('payments').select('payment_id,amount,paid_at,family_code,remarks').eq('session_id',sid).gte('paid_at',dayStart).lte('paid_at',dayEnd),
     sb.from('exam_fee_payments').select('exam_fee_id,enrollment_id,paid_at,collection_mode,is_paid').eq('is_paid',true).gte('paid_at',dayStart).lte('paid_at',dayEnd),
-    sb.from('exam_fees').select('exam_fee_id,amount,name,assessment_id,assessments!inner(session_id)').eq('assessments.session_id',sid).then(r=>r,()=>({data:[]})),
+    assessIds.length?sb.from('exam_fees').select('exam_fee_id,amount,name,assessment_id').in('assessment_id',assessIds):Promise.resolve({data:[]}),
     sb.from('misc_fee_payments').select('misc_fee_id,enrollment_id,paid_at,collection_mode,is_paid').eq('is_paid',true).gte('paid_at',dayStart).lte('paid_at',dayEnd),
     sb.from('misc_fees').select('misc_fee_id,amount,name').eq('session_id',sid).then(r=>r,()=>({data:[]})),
     sb.from('inv_items').select('id,size,sold_at,payment_mode,inv_articles(name,selling_price,size_prices,category)').eq('status','sold').gte('sold_at',dayStart).lte('sold_at',dayEnd),
