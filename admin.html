@@ -14073,8 +14073,26 @@ let _qpList=[], _qpCurrent=null, _katexLoaded=false, _qpAssessments=[], _qpActiv
 
 function _qpEffectiveMarks(ct){
   const questions=ct.questions||[]
+  const sections=(ct.sections||[])
   let total=0
-  questions.forEach(q=>{total+=parseFloat(q.marks)||0})
+  const sectionAA={}
+  sections.forEach(s=>{if(s.attempt_any)sectionAA[s.id]=parseInt(s.attempt_any)})
+  const bySec={}
+  questions.forEach(q=>{
+    const sid=q.section_id||'__none'
+    if(!bySec[sid])bySec[sid]=[]
+    bySec[sid].push(parseFloat(q.marks)||0)
+  })
+  Object.keys(bySec).forEach(sid=>{
+    const marks=bySec[sid]
+    if(sid!=='__none'&&sectionAA[sid]){
+      marks.sort((a,b)=>b-a)
+      const n=Math.min(sectionAA[sid],marks.length)
+      for(let i=0;i<n;i++)total+=marks[i]
+    }else{
+      marks.forEach(m=>{total+=m})
+    }
+  })
   return total
 }
 
