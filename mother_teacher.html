@@ -4434,7 +4434,8 @@ async function loadMkTests(){
   if(!tests?.length){emp(el,'No class tests yet. Create one to record marks.');return}
   el.innerHTML='<div class="card"><div class="table-wrap"><table><thead><tr><th>Test</th><th>Subject</th><th>Date</th><th>Max</th><th>Actions</th></tr></thead><tbody>'
     +tests.map(t=>'<tr><td style="font-weight:600">'+esc(t.name)+'</td><td>'+esc(t.subjects?.name||'—')+'</td><td>'+fmtD(t.date)+'</td><td style="font-family:var(--mono)">'+t.max_marks+'</td>'
-      +'<td style="display:flex;gap:6px"><button class="btn btn-soft btn-xs" data-tid="'+t.test_id+'" onclick="enterTestMarks(this.dataset.tid)">Enter Marks</button>'
+      +'<td style="display:flex;gap:6px;flex-wrap:nowrap"><button class="btn btn-soft btn-xs" data-tid="'+t.test_id+'" onclick="enterTestMarks(this.dataset.tid)">Enter Marks</button>'
+      +'<button class="btn btn-ghost btn-xs" data-tid="'+t.test_id+'" onclick="openEditMkTest(this.dataset.tid)">Edit</button>'
       +'<button class="btn btn-ghost btn-xs" data-tid="'+t.test_id+'" style="color:var(--danger)" onclick="deleteMkTest(this.dataset.tid)">Delete</button></td></tr>').join('')
     +'</tbody></table></div></div>'
 }
@@ -4453,6 +4454,27 @@ async function openCreateTestModal(){
   )
 }
 
+async function openEditMkTest(testId){
+  const{data:t}=await sb.from('tests').select('*').eq('test_id',testId).maybeSingle()
+  if(!t){toast('Test not found','error');return}
+  openModal('Edit Test',
+    '<div class="form-row"><div class="fg"><label>Test Name *</label><input id="et_name" value="'+esc(t.name||'')+'"></div></div>'
+    +'<div class="form-row"><div class="fg"><label>Date *</label><input type="date" id="et_date" value="'+(t.date||'')+'"></div>'
+    +'<div class="fg"><label>Max Marks *</label><input type="number" inputmode="decimal" id="et_max" value="'+(t.max_marks||'')+'" min="1"></div>'
+    +'<div class="fg"><label>Pass Marks</label><input type="number" inputmode="decimal" id="et_pass" value="'+(t.min_pass_marks||'')+'" min="0"></div></div>'
+    +'<div class="fg"><label>Syllabus (optional)</label><textarea id="et_syll" rows="3">'+esc(t.syllabus||'')+'</textarea></div>',
+    '<button class="btn btn-ghost" onclick="closeModal()">Cancel</button><button class="btn btn-primary" onclick="saveEditMkTest(\''+testId+'\')">Save Changes</button>'
+  )
+}
+async function saveEditMkTest(testId){
+  const name=$('et_name')?.value?.trim(),date=$('et_date')?.value
+  const max_marks=parseInt($('et_max')?.value),min_pass_marks=parseInt($('et_pass')?.value)||null
+  const syllabus=$('et_syll')?.value?.trim()||null
+  if(!name||!max_marks){toast('Name and max marks are required','error');return}
+  const{error}=await sb.from('tests').update({name,date:date||null,max_marks,min_pass_marks,syllabus}).eq('test_id',testId)
+  if(error){toast('Failed: '+error.message,'error');return}
+  toast('Test updated ✓','success');closeModal();loadMkTests()
+}
 async function createMkTest(){
   const name=$('ct_name')?.value?.trim(),subject_id=$('ct_subject')?.value,date=$('ct_date')?.value
   const max_marks=parseInt($('ct_max')?.value),min_pass_marks=parseInt($('ct_pass')?.value)||null
