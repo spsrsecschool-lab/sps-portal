@@ -3477,7 +3477,7 @@ async function buildTodayFinances(iso){
   const dayStart=iso+'T00:00:00',dayEnd=iso+'T23:59:59'
   const[tuitionR,examFeeR,miscFeeR,miscFeesR,invR,ppR]=await Promise.all([
     sb.from('payments').select('payment_id,amount,paid_at,family_code,remarks').eq('session_id',sid).gte('paid_at',dayStart).lte('paid_at',dayEnd),
-    sb.from('exam_fee_payments').select('exam_fee_id,enrollment_id,paid_at,collection_mode,is_paid').eq('is_paid',true).gte('paid_at',dayStart).lte('paid_at',dayEnd),
+    sb.from('exam_fee_payments').select('exam_fee_id,enrollment_id,paid_at,collection_mode,is_paid').not('paid_at','is',null).order('paid_at',{ascending:false}),
     sb.from('misc_fee_payments').select('misc_fee_id,enrollment_id,paid_at,collection_mode,is_paid').eq('is_paid',true).gte('paid_at',dayStart).lte('paid_at',dayEnd),
     sb.from('misc_fees').select('misc_fee_id,amount,name').eq('session_id',sid).then(r=>r,()=>({data:[]})),
     sb.from('inv_items').select('id,size,sold_at,payment_mode,inv_articles(name,selling_price,size_prices,category)').eq('status','sold').gte('sold_at',dayStart).lte('sold_at',dayEnd),
@@ -3488,14 +3488,16 @@ async function buildTodayFinances(iso){
   const tuitions=tuitionR.data||[]
   const tuitionTotal=tuitions.reduce((s,r)=>s+(r.amount||0),0)
 
-  // Exam fees — start from today's payments, then fetch their fee definitions
-  const todayEfPayments=examFeeR.data||[]
+  // Exam fees — minimal server filter, everything else in JS
+  if(examFeeR.error)console.error('[Finances] exam_fee_payments error:',examFeeR.error)
+  const allEfPayments=examFeeR.data||[]
+  const todayEfPayments=allEfPayments.filter(r=>r.is_paid&&r.paid_at&&r.paid_at.slice(0,10)===iso)
   const uniqueEfIds=[...new Set(todayEfPayments.map(r=>r.exam_fee_id))]
   let efMap={}
   if(uniqueEfIds.length){
     const chunks=[];for(let i=0;i<uniqueEfIds.length;i+=100)chunks.push(uniqueEfIds.slice(i,i+100))
     const results=await Promise.all(chunks.map(c=>sb.from('exam_fees').select('exam_fee_id,amount,name,assessment_id').in('exam_fee_id',c)))
-    results.forEach(r=>(r.data||[]).forEach(f=>{efMap[f.exam_fee_id]=f}))
+    results.forEach(r=>{if(r.error)console.error('[Finances] exam_fees query error:',r.error);(r.data||[]).forEach(f=>{efMap[f.exam_fee_id]=f})})
   }
   const examPaid=todayEfPayments.filter(r=>efMap[r.exam_fee_id])
   const examTotal=examPaid.reduce((s,r)=>s+(efMap[r.exam_fee_id]?.amount||0),0)
