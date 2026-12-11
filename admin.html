@@ -15388,11 +15388,13 @@ function qpParseText(text){
       let rest=qM[2]
       let type='regular',marks=0,heading='',marksMode='equal'
 
-      // Explicit type tag [MCQ], [Fill], etc.
+      // Explicit type tag [MCQ], [Fill], [Regular], etc.
+      let explicitType=false
       const typeM=rest.match(/^\[([^\]]+)\]\s*/)
       if(typeM){
         const detected=_qpDetectType(typeM[1])
-        if(detected!=='regular'){type=detected;rest=rest.slice(typeM[0].length)}
+        if(detected!=='regular'){type=detected;rest=rest.slice(typeM[0].length);explicitType=true}
+        else if(/^regular$/i.test((typeM[1]||'').replace(/[\s_-]+/g,''))){explicitType=true;rest=rest.slice(typeM[0].length)}
       }
 
       // Marks at end: [1×5=5] or [1x5=5] (bracketed)
@@ -15423,7 +15425,7 @@ function qpParseText(text){
       }
 
       heading=rest.trim()
-      if(type==='regular'&&heading)type=_qpDetectTypeFromHeading(heading)
+      if(!explicitType&&type==='regular'&&heading)type=_qpDetectTypeFromHeading(heading)
 
       // Hindi attempt-any: "किन्हीं पाँच" / "किन्हीं तीन" / "निम्नलिखित तीन प्रश्नों"
       let attemptAny=null
