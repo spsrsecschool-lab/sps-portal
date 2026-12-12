@@ -302,6 +302,7 @@ tbody tr:hover td{background:var(--lav-50)}
 .cal-day.sun{background:var(--lav-100);color:var(--ink-faint);cursor:default}
 .cal-day.holiday{background:var(--danger-soft);border-color:var(--danger);color:var(--danger);font-weight:800}
 .cal-day.holiday-cls{background:#FFF3E0;border-color:#E65100;color:#E65100;font-weight:800;position:relative}
+.cal-day.holiday-ao{background:#FFF8E1;border-color:#F9A825;color:#F57F17;font-weight:800;position:relative}
 .cal-day.empty{border:none;cursor:default;pointer-events:none}
 .msg-shell{display:grid;grid-template-columns:290px 1fr;gap:0;border:1px solid var(--line);border-radius:var(--radius-lg);overflow:hidden;background:#fff;min-height:480px}
 .msg-list{border-right:1px solid var(--line);overflow-y:auto}
@@ -1508,6 +1509,7 @@ tbody tr:hover td{background:var(--lav-50)}
           <div class="fg" style="max-width:220px"><label>Name</label><input id="hg_label" placeholder="e.g. Summer Holidays"></div>
           <div class="fg" style="max-width:170px"><label>From</label><input type="date" id="hg_from"></div>
           <div class="fg" style="max-width:170px"><label>To</label><input type="date" id="hg_to"></div>
+          <div class="fg" style="max-width:200px"><label>Holiday type</label><select id="hg_type"><option value="full">Full holiday (no one comes)</option><option value="attendance_only">Attendance-only (classes happen)</option></select></div>
           <div class="fg" style="max-width:200px"><label>Applies to</label><select id="hg_scope"><option value="both">Both (staff off too)</option><option value="student">Students only (staff present)</option></select></div>
           <div class="fg" style="max-width:260px"><label>Classes</label><select id="hg_classes" multiple style="font-size:12px;min-height:60px"><option value="" selected>All classes</option></select><div style="font-size:10px;color:var(--ink-faint);margin-top:2px">Hold Ctrl/Cmd to select multiple. Leave "All" for school-wide.</div></div>
           <label style="display:flex;align-items:center;gap:7px;font-size:12.5px;font-weight:600;color:var(--ink-soft);cursor:pointer;padding-bottom:8px"><input type="checkbox" id="hg_skipSun" checked style="width:15px;height:15px;accent-color:var(--indigo)"> Skip Sundays</label>
@@ -3310,7 +3312,7 @@ async function renderTodayPanel(){
     sb.from('teacher_attendance').select('teacher_id,status').eq('date',iso),
     sb.from('access_requests').select('*',{count:'exact',head:true}).eq('status','pending'),
     sb.from('teachers').select('teacher_id',{count:'exact',head:true}).eq('is_active',true),
-    sb.from('holidays').select('label,applies_to').eq('session_id',sid).eq('date',iso).maybeSingle(),
+    sb.from('holidays').select('label,applies_to,holiday_type').eq('session_id',sid).eq('date',iso).maybeSingle(),
     getExamPrepHolidays(iso,iso)
   ])
   const holidayToday=holR?.data||null
@@ -3365,26 +3367,31 @@ async function renderTodayPanel(){
 
   let html=''
   const holScope=holidayToday?.applies_to||'both'
+  const holType=(holidayToday?.holiday_type)||'full'
   const holForStudents=isHoliday&&(holScope==='both'||holScope==='student')
   const holForStaff=isHoliday&&(holScope==='both')
-  const isOffDay=isSunday||(holForStudents&&holForStaff)
+  const isFullHoliday=isHoliday&&holType==='full'
+  const isAttOnlyHoliday=isHoliday&&holType==='attendance_only'
+  const isOffDay=isSunday||(isFullHoliday&&holForStudents&&holForStaff)
 
-  // Holiday / Sunday banner (informational — does NOT hide the rest of the panel)
+  // Holiday / Sunday banner
   if(isHoliday||isSunday){
     const label=isHoliday?(holidayToday.label||'Holiday'):'Sunday'
     const holMsg=isSunday?'No attendance is expected today.'
+      :isAttOnlyHoliday?'Attendance will not be collected today. Classes and all other functions continue as normal.'
       :holForStudents&&holForStaff?'No attendance is expected today — holiday for students and staff.'
       :holForStudents?'No student attendance is expected today. Staff attendance still applies.'
       :'Student attendance still applies. Staff have a holiday today.'
-    html+='<div style="display:flex;align-items:center;gap:12px;background:var(--indigo-100);border:1px solid var(--indigo);border-radius:12px;padding:14px 16px;margin:12px 0 4px">'
-      +'<div style="width:34px;height:34px;border-radius:9px;background:var(--indigo);display:flex;align-items:center;justify-content:center;flex-shrink:0"><svg viewBox="0 0 24 24" style="width:18px;height:18px;stroke:#fff;fill:none;stroke-width:2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg></div>'
-      +'<div><div style="font-size:14px;font-weight:800;color:var(--indigo-dark)">Today is a holiday'+(isHoliday?': '+esc(label):' (Sunday)')+'</div><div style="font-size:12px;color:var(--ink-soft);margin-top:1px">'+holMsg+'</div></div>'
+    html+='<div style="display:flex;align-items:center;gap:12px;background:'+(isAttOnlyHoliday?'var(--warn-soft,#FFF3CD)':'var(--indigo-100)')+';border:1px solid '+(isAttOnlyHoliday?'var(--warn,#E8A23D)':'var(--indigo)')+';border-radius:12px;padding:14px 16px;margin:12px 0 4px">'
+      +'<div style="width:34px;height:34px;border-radius:9px;background:'+(isAttOnlyHoliday?'var(--warn,#E8A23D)':'var(--indigo)')+';display:flex;align-items:center;justify-content:center;flex-shrink:0"><svg viewBox="0 0 24 24" style="width:18px;height:18px;stroke:#fff;fill:none;stroke-width:2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg></div>'
+      +'<div><div style="font-size:14px;font-weight:800;color:'+(isAttOnlyHoliday?'var(--warn-dark,#856404)':'var(--indigo-dark)')+'">'+esc(label)+(isAttOnlyHoliday?' (attendance off)':isSunday?' (Sunday)':'')+'</div><div style="font-size:12px;color:var(--ink-soft);margin-top:1px">'+holMsg+'</div></div>'
       +'</div>'
   }
 
-  // On Sundays, show limited stats and recent activity only
-  if(isSunday){
+  // On Sundays or full holidays, show limited stats and recent activity only
+  if(isSunday||isFullHoliday){
     html+='<div style="display:flex;gap:12px;flex-wrap:wrap;margin:12px 0 4px">'
+      +(!holForStaff&&!isSunday?stat('Staff Present',staffPresent+' / '+staffTotal, staffAbsent+' absent'+(staffUnmarked?' · '+staffUnmarked+' unmarked':''), 'var(--grn,#216F40)'):'')
       +stat('Pending Requests',pendingReq, pendingReq?'need your review':'all clear', pendingReq?'#C0392B':'var(--ink-soft)')
       +stat('New Admissions',newAdmToday,'today')
       +'</div>'
@@ -3407,7 +3414,7 @@ async function renderTodayPanel(){
     +'</div>'
 
   // ── Live class snapshot — prominent section ──
-  const liveH=await buildLiveClassSnapshot(iso,isSunday)
+  const liveH=await buildLiveClassSnapshot(iso,isSunday||isFullHoliday)
   if(liveH) html+=liveH
 
   // ── Attendance details: class-wise + not-marked in a 2-col grid ──
@@ -9136,9 +9143,10 @@ async function renderCalendar(){
   const hdates=new Set((data||[]).map(h=>h.date))
   const hAllDates=new Set((data||[]).filter(h=>!h.class_ids).map(h=>h.date))
   const hClsDates=new Set((data||[]).filter(h=>h.class_ids&&h.class_ids.length).map(h=>h.date))
+  const hAttOnly=new Set((data||[]).filter(h=>(h.holiday_type||'full')==='attendance_only').map(h=>h.date))
   const days=new Date(y,m,0).getDate(),first=(new Date(y,m-1,1).getDay()||7)-1
   let html='<div class="cal-grid">';['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].forEach(d=>{html+='<div class="cal-dow">'+d+'</div>'});for(let i=0;i<first;i++)html+='<div class="cal-day empty"></div>'
-  for(let d=1;d<=days;d++){const ds=y+'-'+String(m).padStart(2,'0')+'-'+String(d).padStart(2,'0');const dow=new Date(y,m-1,d).getDay(),isSun=dow===0,isH=hdates.has(ds),isClsOnly=!hAllDates.has(ds)&&hClsDates.has(ds);html+='<div class="cal-day '+(isSun?'sun':'')+' '+(isH?(isClsOnly?'holiday-cls':'holiday'):'')+'" '+(isSun?'':'onclick="toggleHoliday(\''+ds+'\','+isH+')"')+'>'+(isClsOnly?'<span style="font-size:7px;position:absolute;top:1px;right:3px">C</span>':'')+d+'</div>'}
+  for(let d=1;d<=days;d++){const ds=y+'-'+String(m).padStart(2,'0')+'-'+String(d).padStart(2,'0');const dow=new Date(y,m-1,d).getDay(),isSun=dow===0,isH=hdates.has(ds),isClsOnly=!hAllDates.has(ds)&&hClsDates.has(ds),isAO=hAttOnly.has(ds);html+='<div class="cal-day '+(isSun?'sun':'')+' '+(isH?(isAO?'holiday-ao':(isClsOnly?'holiday-cls':'holiday')):'')+'" '+(isSun?'':'onclick="toggleHoliday(\''+ds+'\','+isH+')"')+'>'+(isClsOnly?'<span style="font-size:7px;position:absolute;top:1px;right:3px">C</span>':'')+(isAO?'<span style="font-size:7px;position:absolute;top:1px;right:3px">A</span>':'')+d+'</div>'}
   html+='</div>';$('calGrid').innerHTML=html
   // Working days this month = days that aren't Sundays and aren't holidays,
   // bounded by the session start/end if this month straddles them.
@@ -9163,12 +9171,14 @@ async function renderCalendar(){
   Object.keys(named).sort().forEach(lb=>{
     const arr=named[lb]
     const studentOnly=arr.every(h=>(h.applies_to||'both')==='student')
+    const attOnly=arr.every(h=>(h.holiday_type||'full')==='attendance_only')
     const clsIds=arr[0]?.class_ids
-    listHtml+='<span class="map-tag" style="background:var(--danger-soft);color:var(--danger)"><b>'+esc(lb)+'</b> — '+arr.length+' day'+(arr.length!==1?'s':'')+' this month'+(studentOnly?' <span style="font-weight:700;opacity:.75">· students only</span>':'')+_clsTag(clsIds)+' <button onclick="removeHolidayGroup(\''+esc(lb.replace(/'/g,"\\'"))+'\')" title="Remove the whole group" style="background:none;border:none;cursor:pointer;color:inherit;margin-left:4px;font-size:14px;line-height:1">×</button></span>'
+    listHtml+='<span class="map-tag" style="background:var(--danger-soft);color:var(--danger)"><b>'+esc(lb)+'</b> — '+arr.length+' day'+(arr.length!==1?'s':'')+' this month'+(attOnly?' <span style="font-weight:700;opacity:.75">· attendance only</span>':'')+(studentOnly?' <span style="font-weight:700;opacity:.75">· students only</span>':'')+_clsTag(clsIds)+' <button onclick="removeHolidayGroup(\''+esc(lb.replace(/'/g,"\\'"))+'\')" title="Remove the whole group" style="background:none;border:none;cursor:pointer;color:inherit;margin-left:4px;font-size:14px;line-height:1">×</button></span>'
   })
   singles.sort((a,b)=>a.date.localeCompare(b.date)).forEach(h=>{
     const so=(h.applies_to||'both')==='student'
-    listHtml+='<span class="map-tag" style="background:var(--danger-soft);color:var(--danger)">'+fmtD(h.date)+(so?' <span style="font-weight:700;opacity:.75">· students only</span>':'')+_clsTag(h.class_ids)+' <button onclick="removeHoliday(\''+h.holiday_id+'\')" style="background:none;border:none;cursor:pointer;color:inherit;margin-left:4px;font-size:14px;line-height:1">×</button></span>'
+    const ao=(h.holiday_type||'full')==='attendance_only'
+    listHtml+='<span class="map-tag" style="background:var(--danger-soft);color:var(--danger)">'+fmtD(h.date)+(ao?' <span style="font-weight:700;opacity:.75">· attendance only</span>':'')+(so?' <span style="font-weight:700;opacity:.75">· students only</span>':'')+_clsTag(h.class_ids)+' <button onclick="removeHoliday(\''+h.holiday_id+'\')" style="background:none;border:none;cursor:pointer;color:inherit;margin-left:4px;font-size:14px;line-height:1">×</button></span>'
   })
   $('holidayList').innerHTML=listHtml?'<div class="map-tags">'+listHtml+'</div>':''
 }
@@ -9178,6 +9188,7 @@ async function addHolidayGroup(){
   const from=$('hg_from')?.value, to=$('hg_to')?.value
   const skipSun=$('hg_skipSun')?.checked!==false
   const scope=$('hg_scope')?.value||'both'
+  const hType=$('hg_type')?.value||'full'
   if(!label){toast('Give the holiday group a name','error');return}
   if(!from||!to){toast('Pick both From and To dates','error');return}
   if(new Date(to)<new Date(from)){toast('To date cannot be before From date','error');return}
@@ -9190,7 +9201,7 @@ async function addHolidayGroup(){
     if(skipSun && d.getDay()===0) continue
     const ds=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')
     if(have.has(ds)) continue
-    const row={date:ds,label,session_id:SESS?.session_id||'',applies_to:scope}
+    const row={date:ds,label,session_id:SESS?.session_id||'',applies_to:scope,holiday_type:hType}
     const hgc=$('hg_classes');const selCls=[...hgc.selectedOptions].map(o=>o.value).filter(v=>v)
     if(selCls.length)row.class_ids=selCls
     rows.push(row)
@@ -9199,7 +9210,7 @@ async function addHolidayGroup(){
   const{error}=await sb.from('holidays').insert(rows)
   if(error){toast('Failed: '+error.message,'error');return}
   toast('✓ '+label+' — '+rows.length+' day'+(rows.length!==1?'s':'')+' marked as holiday','success')
-  $('hg_label').value='';$('hg_from').value='';$('hg_to').value='';const _hgc=$('hg_classes');if(_hgc)_hgc.selectedIndex=0
+  $('hg_label').value='';$('hg_from').value='';$('hg_to').value='';if($('hg_type'))$('hg_type').value='full';const _hgc=$('hg_classes');if(_hgc)_hgc.selectedIndex=0
   renderCalendar()
 }
 // Month-by-month working days for the whole session (Sundays + holidays excluded,
@@ -9245,11 +9256,12 @@ async function renderWorkingDaysSummary(){
 async function toggleHoliday(date,isHol){
   if(isHol){const{data:matches}=await sb.from('holidays').select('*').eq('date',date).eq('session_id',SESS?.session_id||'');if(!matches?.length)return;if(matches.length===1){await removeHoliday(matches[0].holiday_id);return}const cls=ALL_CLASSES||[];const names=matches.map((h,i)=>{const cn=h.class_ids?h.class_ids.map(id=>{const c=cls.find(c=>c.class_id===id);return c?c.name:id}).join(', '):'All classes';return(i+1)+'. '+(h.label||fmtD(h.date))+' ('+cn+')'}).join('\n');const pick=prompt('Multiple holidays on this date. Enter the number to remove:\n'+names);if(!pick)return;const idx=parseInt(pick)-1;if(idx>=0&&idx<matches.length)await removeHoliday(matches[idx].holiday_id);return}
   const lbl=prompt('Mark '+fmtD(date)+' as holiday. Label (optional):');if(lbl===null)return
+  const hType=confirm('OK = Full holiday (no one comes).\nCancel = Attendance-only (classes happen, just no attendance).')?'full':'attendance_only'
   const both=confirm('OK = staff are also off (Both).\nCancel = students only (staff present as normal).')
   const clsPick=prompt('Apply to specific classes? Enter class names separated by commas, or leave empty for ALL classes.\n\nAvailable: '+(ALL_CLASSES||[]).filter(c=>c.is_active).map(c=>c.name).join(', '))
   let classIds=null
   if(clsPick&&clsPick.trim()){const names=clsPick.split(',').map(s=>s.trim().toLowerCase());classIds=[];names.forEach(n=>{const c=(ALL_CLASSES||[]).find(c=>c.name.toLowerCase()===n);if(c)classIds.push(c.class_id)});if(!classIds.length){toast('No matching classes found','error');return}}
-  const row={date,label:lbl.trim()||null,session_id:SESS?.session_id||'',applies_to:both?'both':'student'}
+  const row={date,label:lbl.trim()||null,session_id:SESS?.session_id||'',applies_to:both?'both':'student',holiday_type:hType}
   if(classIds)row.class_ids=classIds
   const{error}=await sb.from('holidays').insert(row);if(error){toast('Failed: '+error.message,'error');return};toast('Holiday added','success');renderCalendar()
 }
