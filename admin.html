@@ -3406,9 +3406,11 @@ async function renderTodayPanel(){
 
   // ── Stat cards ──
   html+='<div style="display:flex;gap:12px;flex-wrap:wrap;margin:12px 0 4px">'
-    +stat('Students Present',presentTotal+' / '+marked, pctPresent+'% of marked'+(marked<totalStudents?' · '+(totalStudents-marked)+' unmarked':''), pctPresent>=75?'var(--grn,#216F40)':'var(--warn,#E8A23D)')
-    +stat('Absent',A,'students today','#C0392B')
-    +stat('Staff Present',staffPresent+' / '+staffTotal, staffAbsent+' absent'+(staffUnmarked?' · '+staffUnmarked+' unmarked':''), 'var(--grn,#216F40)')
+  if(!isAttOnlyHoliday){
+    html+=stat('Students Present',presentTotal+' / '+marked, pctPresent+'% of marked'+(marked<totalStudents?' · '+(totalStudents-marked)+' unmarked':''), pctPresent>=75?'var(--grn,#216F40)':'var(--warn,#E8A23D)')
+      +stat('Absent',A,'students today','#C0392B')
+  }
+  html+=stat('Staff Present',staffPresent+' / '+staffTotal, staffAbsent+' absent'+(staffUnmarked?' · '+staffUnmarked+' unmarked':''), 'var(--grn,#216F40)')
     +stat('Pending Requests',pendingReq, pendingReq?'need your review':'all clear', pendingReq?'#C0392B':'var(--ink-soft)')
     +stat('New Admissions',newAdmToday,'today')
     +'</div>'
@@ -3418,6 +3420,8 @@ async function renderTodayPanel(){
   if(liveH) html+=liveH
 
   // ── Attendance details: class-wise + not-marked in a 2-col grid ──
+  // Skip on attendance-only holidays since attendance is not expected
+  if(!isAttOnlyHoliday){
   html+='<style>@media(max-width:600px){.today-2col{grid-template-columns:1fr!important}}</style>'
   html+='<div class="today-2col" style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:14px">'
 
@@ -3439,7 +3443,7 @@ async function renderTodayPanel(){
   }else{html+='<p style="font-size:12px;color:var(--ink-faint)">No classes with students yet.</p>'}
   html+='</div>'
 
-  // Right: not-yet-marked + recent activity
+  // Right: not-yet-marked
   html+='<div style="display:flex;flex-direction:column;gap:14px">'
   html+='<div style="background:var(--white);border:1px solid var(--line);border-radius:10px;padding:12px 14px">'
     +'<div style="font-size:12px;font-weight:700;color:var(--ink-soft);margin-bottom:8px">Attendance Not Marked</div>'
@@ -3451,17 +3455,19 @@ async function renderTodayPanel(){
     html+='<div style="background:var(--grn-100);border:1px solid var(--grn);border-radius:8px;padding:10px;font-size:12px;color:var(--grn,#216F40);font-weight:600">All sections have marked attendance.</div>'
   }else{html+='<p style="font-size:12px;color:var(--ink-faint)">—</p>'}
   html+='</div>'
+  html+='</div></div>'
+  } // end !isAttOnlyHoliday
 
   // Recent activity feed
   const feed=await buildRecentFeed()
-  html+='<div style="background:var(--white);border:1px solid var(--line);border-radius:10px;padding:12px 14px;flex:1">'
+  html+='<div style="background:var(--white);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-top:14px">'
     +'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><div style="font-size:12px;font-weight:700;color:var(--ink-soft)">Recent Activity</div><button class="btn btn-ghost btn-sm" style="font-size:11px;padding:3px 10px" onclick="goTo(\'activitylog\')">View All</button></div>'
   if(feed.length){
     html+='<div style="max-height:200px;overflow-y:auto">'
     html+=feed.map(a=>'<div class="log-row"><div class="log-dot" style="background:'+a.color+'"></div><div><div class="txt">'+(a.who?'<b>'+esc(a.who)+'</b> ':'')+esc(a.text)+'</div><div class="ts">'+rel(a.t)+'</div></div></div>').join('')
     html+='</div>'
   }else{html+='<p style="font-size:12px;color:var(--ink-faint)">No recent activity yet.</p>'}
-  html+='</div></div></div>'
+  html+='</div>'
 
   // ── Today's Finances ──
   const finH=await buildTodayFinances(iso)
