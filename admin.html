@@ -9254,16 +9254,41 @@ async function renderWorkingDaysSummary(){
   }
 }
 async function toggleHoliday(date,isHol){
-  if(isHol){const{data:matches}=await sb.from('holidays').select('*').eq('date',date).eq('session_id',SESS?.session_id||'');if(!matches?.length)return;if(matches.length===1){await removeHoliday(matches[0].holiday_id);return}const cls=ALL_CLASSES||[];const names=matches.map((h,i)=>{const cn=h.class_ids?h.class_ids.map(id=>{const c=cls.find(c=>c.class_id===id);return c?c.name:id}).join(', '):'All classes';return(i+1)+'. '+(h.label||fmtD(h.date))+' ('+cn+')'}).join('\n');const pick=prompt('Multiple holidays on this date. Enter the number to remove:\n'+names);if(!pick)return;const idx=parseInt(pick)-1;if(idx>=0&&idx<matches.length)await removeHoliday(matches[idx].holiday_id);return}
-  const lbl=prompt('Mark '+fmtD(date)+' as holiday. Label (optional):');if(lbl===null)return
-  const hType=confirm('OK = Full holiday (no one comes).\nCancel = Attendance-only (classes happen, just no attendance).')?'full':'attendance_only'
-  const both=confirm('OK = staff are also off (Both).\nCancel = students only (staff present as normal).')
-  const clsPick=prompt('Apply to specific classes? Enter class names separated by commas, or leave empty for ALL classes.\n\nAvailable: '+(ALL_CLASSES||[]).filter(c=>c.is_active).map(c=>c.name).join(', '))
-  let classIds=null
-  if(clsPick&&clsPick.trim()){const names=clsPick.split(',').map(s=>s.trim().toLowerCase());classIds=[];names.forEach(n=>{const c=(ALL_CLASSES||[]).find(c=>c.name.toLowerCase()===n);if(c)classIds.push(c.class_id)});if(!classIds.length){toast('No matching classes found','error');return}}
-  const row={date,label:lbl.trim()||null,session_id:SESS?.session_id||'',applies_to:both?'both':'student',holiday_type:hType}
-  if(classIds)row.class_ids=classIds
-  const{error}=await sb.from('holidays').insert(row);if(error){toast('Failed: '+error.message,'error');return};toast('Holiday added','success');renderCalendar()
+  if(isHol){
+    const{data:matches}=await sb.from('holidays').select('*').eq('date',date).eq('session_id',SESS?.session_id||'')
+    if(!matches?.length)return
+    if(matches.length===1){await removeHoliday(matches[0].holiday_id);return}
+    const cls=ALL_CLASSES||[]
+    let listH='<div style="font-size:13px;color:var(--ink-soft);margin-bottom:10px">Multiple holidays on this date. Pick one to remove:</div>'
+    matches.forEach((h,i)=>{
+      const cn=h.class_ids?h.class_ids.map(id=>{const c=cls.find(c=>c.class_id===id);return c?c.name:id}).join(', '):'All classes'
+      listH+='<button class="btn btn-ghost" style="width:100%;text-align:left;margin-bottom:6px;border:1px solid var(--line);padding:10px 12px" onclick="removeHoliday(\''+h.holiday_id+'\');closeModal()">'
+        +'<b>'+esc(h.label||fmtD(h.date))+'</b> <span style="color:var(--ink-soft)">· '+esc(cn)+'</span></button>'
+    })
+    openModal('Remove Holiday',listH,'<button class="btn btn-ghost" onclick="closeModal()">Cancel</button>')
+    return
+  }
+  const clsOpts=(ALL_CLASSES||[]).filter(c=>c.is_active).sort((a,b)=>(a.sort_order||0)-(b.sort_order||0)).map(c=>'<label style="display:flex;align-items:center;gap:6px;font-size:12.5px;cursor:pointer"><input type="checkbox" value="'+c.class_id+'" style="width:14px;height:14px;accent-color:var(--indigo)"> '+esc(c.name)+'</label>').join('')
+  const body='<div style="display:flex;flex-direction:column;gap:14px">'
+    +'<div class="fg"><label>Label</label><input type="text" id="hol_label" placeholder="e.g. Second Saturday"></div>'
+    +'<div class="fg"><label>Holiday type</label><select id="hol_type" style="width:100%"><option value="full">Full holiday — no one comes</option><option value="attendance_only">Attendance only — classes happen, no attendance</option></select></div>'
+    +'<div class="fg"><label>Applies to</label><select id="hol_scope" style="width:100%"><option value="both">Both (staff also off)</option><option value="student">Students only (staff present)</option></select></div>'
+    +'<div class="fg"><label>Classes <span style="font-weight:400;color:var(--ink-faint)">(leave unchecked for all)</span></label>'
+    +'<div id="hol_classes" style="display:flex;flex-wrap:wrap;gap:6px 14px;max-height:120px;overflow-y:auto;padding:6px 0">'+clsOpts+'</div></div>'
+    +'</div>'
+  openModal('Mark '+fmtD(date)+' as Holiday',body,
+    '<button class="btn btn-dark" onclick="_saveHoliday(\''+date+'\')">Add Holiday</button><button class="btn btn-ghost" onclick="closeModal()">Cancel</button>')
+}
+async function _saveHoliday(date){
+  const label=($('hol_label')?.value||'').trim()
+  const hType=$('hol_type')?.value||'full'
+  const scope=$('hol_scope')?.value||'both'
+  const checked=[...(document.querySelectorAll('#hol_classes input:checked'))].map(cb=>cb.value)
+  const row={date,label:label||null,session_id:SESS?.session_id||'',applies_to:scope,holiday_type:hType}
+  if(checked.length)row.class_ids=checked
+  const{error}=await sb.from('holidays').insert(row)
+  if(error){toast('Failed: '+error.message,'error');return}
+  toast('Holiday added','success');closeModal();renderCalendar()
 }
 async function removeHoliday(id){await sb.from('holidays').delete().eq('holiday_id',id);toast('Holiday removed','success');renderCalendar()}
 // Remove an entire named holiday group (all its days across the session).
