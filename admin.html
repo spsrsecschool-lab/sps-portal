@@ -14363,23 +14363,78 @@ function _qpRenderAssessmentView(grid,assess){
     h+='<div style="grid-column:1/-1;padding:24px;text-align:center;color:var(--ink-soft)">No classes linked to this assessment.</div>'
     grid.innerHTML=h;return
   }
+
+  // ── Progress Dashboard ──
+  let totalExpected=0,finalCount=0,draftCount=0,notCreated=0
+  const missingList=[]
+  acClasses.forEach(cls=>{
+    const cid=cls.class_id
+    const subjMap=window._qpCSubjMap[cid]
+    const subjects=subjMap?[...subjMap.entries()]:[]
+    totalExpected+=subjects.length
+    subjects.forEach(([sid,sname])=>{
+      const paper=papers.find(p=>p.class_id===cid&&p.subject_id===sid)
+      if(!paper){notCreated++;missingList.push({cls:cls.name,subj:sname,cid})}
+      else if(paper.status==='final')finalCount++
+      else draftCount++
+    })
+  })
+  const pctFinal=totalExpected?Math.round(finalCount/totalExpected*100):0
+  const pctDraft=totalExpected?Math.round(draftCount/totalExpected*100):0
+  h+='<div style="grid-column:1/-1;margin-bottom:12px" class="card">'
+  h+='<div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:12px">'
+  h+='<h3 style="margin:0;font-size:14px">Paper Progress</h3>'
+  h+='<span style="font-size:12px;color:var(--ink-soft)">'+finalCount+' / '+totalExpected+' finalized ('+pctFinal+'%)</span>'
+  h+='</div>'
+  h+='<div style="height:10px;background:var(--line);border-radius:6px;overflow:hidden;display:flex">'
+  if(finalCount) h+='<div style="width:'+pctFinal+'%;background:var(--green,#22c55e);transition:width .3s"></div>'
+  if(draftCount) h+='<div style="width:'+pctDraft+'%;background:var(--amber,#f59e0b);transition:width .3s"></div>'
+  h+='</div>'
+  h+='<div style="display:flex;gap:16px;margin-top:10px;flex-wrap:wrap">'
+  h+='<div style="display:flex;align-items:center;gap:5px;font-size:12px"><span style="width:10px;height:10px;border-radius:50%;background:var(--green,#22c55e);display:inline-block"></span> Final: <b>'+finalCount+'</b></div>'
+  h+='<div style="display:flex;align-items:center;gap:5px;font-size:12px"><span style="width:10px;height:10px;border-radius:50%;background:var(--amber,#f59e0b);display:inline-block"></span> Draft: <b>'+draftCount+'</b></div>'
+  h+='<div style="display:flex;align-items:center;gap:5px;font-size:12px"><span style="width:10px;height:10px;border-radius:50%;background:var(--line);display:inline-block;border:1px solid var(--ink-faint)"></span> Not created: <b>'+notCreated+'</b></div>'
+  h+='</div>'
+  if(missingList.length){
+    h+='<details style="margin-top:10px"><summary style="font-size:12px;color:var(--danger,#e11);cursor:pointer;font-weight:600">'+notCreated+' paper'+(notCreated!==1?'s':'')+' not yet created</summary>'
+    h+='<div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:4px 8px">'
+    missingList.forEach(m=>{
+      h+='<span class="pill" style="font-size:11px;cursor:pointer;background:var(--lav-50);border:1px dashed var(--line)" onclick="_qpNav.classId=\''+m.cid+'\';_qpRenderExplorer()">'+esc(m.cls)+' — '+esc(m.subj)+'</span>'
+    })
+    h+='</div></details>'
+  }
+  h+='</div>'
+
+  // ── Action buttons ──
   if(papers.length){
     h+='<div style="grid-column:1/-1;display:flex;justify-content:flex-end;gap:8px;margin-bottom:4px">'
     h+='<button class="btn btn-soft btn-sm" onclick="qpOpenBulkSettings(\''+assess.assessment_id+'\')"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg> Bulk Settings</button>'
     h+='<button class="btn btn-soft btn-sm" onclick="qpOpenBatchPrint(\''+assess.assessment_id+'\')"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg> Batch Print</button>'
     h+='</div>'
   }
+
+  // ── Class folders ──
   acClasses.forEach(cls=>{
     const cid=cls.class_id
     const cPapers=papers.filter(p=>p.class_id===cid)
     const subjMap=window._qpCSubjMap[cid]
     const totalSubjects=subjMap?subjMap.size:0
-    const finalCount=cPapers.filter(p=>p.status==='final').length
+    const clsFinal=cPapers.filter(p=>p.status==='final').length
+    const clsPct=totalSubjects?Math.round(clsFinal/totalSubjects*100):0
+    const allDone=clsFinal===totalSubjects&&totalSubjects>0
     h+='<div class="assess-card" onclick="_qpNav.classId=\''+cid+'\';_qpRenderExplorer()" style="cursor:pointer;display:flex;align-items:center;gap:12px">'
-    h+='<div style="width:38px;height:38px;border-radius:var(--radius);background:var(--lav-50);display:flex;align-items:center;justify-content:center;flex-shrink:0"><svg width="20" height="20" fill="none" stroke="var(--indigo)" stroke-width="1.7" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg></div>'
+    h+='<div style="width:38px;height:38px;border-radius:var(--radius);background:'+(allDone?'var(--green-50,#dcfce7)':'var(--lav-50)')+';display:flex;align-items:center;justify-content:center;flex-shrink:0">'
+    if(allDone) h+='<svg width="20" height="20" fill="none" stroke="var(--green,#22c55e)" stroke-width="2" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>'
+    else h+='<svg width="20" height="20" fill="none" stroke="var(--indigo)" stroke-width="1.7" viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>'
+    h+='</div>'
     h+='<div style="flex:1;min-width:0">'
-    h+='<div style="font-size:13px;font-weight:600;color:var(--ink)">'+esc(cls.name)+'</div>'
-    h+='<div style="font-size:11px;color:var(--ink-soft);margin-top:1px">'+cPapers.length+'/'+totalSubjects+' papers · '+finalCount+' final</div>'
+    h+='<div style="display:flex;align-items:center;gap:8px"><span style="font-size:13px;font-weight:600;color:var(--ink)">'+esc(cls.name)+'</span>'
+    if(totalSubjects) h+='<span style="font-size:10.5px;font-weight:700;color:'+(allDone?'var(--green,#22c55e)':clsFinal===0?'var(--ink-faint)':'var(--amber,#f59e0b)')+'">'+clsPct+'%</span>'
+    h+='</div>'
+    h+='<div style="font-size:11px;color:var(--ink-soft);margin-top:1px">'+cPapers.length+'/'+totalSubjects+' papers · '+clsFinal+' final'+(cPapers.length-clsFinal>0?' · '+(cPapers.length-clsFinal)+' draft':'')+'</div>'
+    if(totalSubjects){
+      h+='<div style="height:3px;background:var(--line);border-radius:2px;margin-top:4px;overflow:hidden"><div style="width:'+clsPct+'%;height:100%;background:'+(allDone?'var(--green,#22c55e)':'var(--amber,#f59e0b)')+';border-radius:2px"></div></div>'
+    }
     h+='</div>'
     h+='<svg width="16" height="16" fill="none" stroke="var(--ink-faint)" stroke-width="2" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></svg>'
     h+='</div>'
