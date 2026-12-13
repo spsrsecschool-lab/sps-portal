@@ -14364,7 +14364,10 @@ function _qpRenderAssessmentView(grid,assess){
     grid.innerHTML=h;return
   }
   if(papers.length){
-    h+='<div style="grid-column:1/-1;display:flex;justify-content:flex-end;margin-bottom:4px"><button class="btn btn-soft btn-sm" onclick="qpOpenBatchPrint(\''+assess.assessment_id+'\')"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg> Batch Print</button></div>'
+    h+='<div style="grid-column:1/-1;display:flex;justify-content:flex-end;gap:8px;margin-bottom:4px">'
+    h+='<button class="btn btn-soft btn-sm" onclick="qpOpenBulkSettings(\''+assess.assessment_id+'\')"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg> Bulk Settings</button>'
+    h+='<button class="btn btn-soft btn-sm" onclick="qpOpenBatchPrint(\''+assess.assessment_id+'\')"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg> Batch Print</button>'
+    h+='</div>'
   }
   acClasses.forEach(cls=>{
     const cid=cls.class_id
@@ -15260,6 +15263,85 @@ function qpSaveDefaultInstructions(){
   const key='qp_default_instructions_'+(lang==='hindi'?'hi':lang==='sanskrit'?'sa':'en')
   const val=$('qp_instructions')?.value||''
   try{localStorage.setItem(key,val);toast('Default instructions saved for '+lang,'success')}catch(e){toast('Could not save','error')}
+}
+
+function qpOpenBulkSettings(assessId){
+  const assess=_qpAssessments.find(a=>a.assessment_id===assessId)
+  if(!assess){toast('Assessment not found','error');return}
+  const papers=_qpList.filter(p=>p.assessment_id===assessId)
+  if(!papers.length){toast('No papers in this assessment','error');return}
+  const acClasses=(window._qpAcMap[assessId]||[]).slice().sort((a,b)=>(a.sort_order??999)-(b.sort_order??999))
+  const classChecks=acClasses.map(cls=>{
+    const count=papers.filter(p=>p.class_id===cls.class_id).length
+    return '<label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer"><input type="checkbox" class="bs-cls-chk" value="'+cls.class_id+'" checked style="width:15px;height:15px"> '+esc(cls.name)+' <span style="color:var(--ink-faint);font-size:11px">('+count+' paper'+(count!==1?'s':'')+')</span></label>'
+  }).join('')
+  const curTime=papers[0]?.time_minutes||60
+  const curSchool=papers[0]?.content?.school_name||'SHIV PUBLIC SCHOOL'
+  const defInsEn=_qpGetDefaultInstructions('english')
+  const defInsHi=_qpGetDefaultInstructions('hindi')
+  openModal('Bulk Paper Settings',
+    '<div style="font-size:12.5px;color:var(--ink-soft);margin-bottom:12px">Apply settings to all papers in <b>'+esc(assess.name)+'</b>. Only ticked fields are updated.</div>'+
+    '<div style="margin-bottom:14px"><div style="font-size:12px;font-weight:600;margin-bottom:6px">Apply to classes:</div>'+
+    '<div style="display:flex;flex-wrap:wrap;gap:4px 16px">'+classChecks+'</div>'+
+    '<div style="margin-top:4px"><button class="btn btn-ghost btn-xs" onclick="document.querySelectorAll(\'.bs-cls-chk\').forEach(c=>c.checked=true)">All</button> <button class="btn btn-ghost btn-xs" onclick="document.querySelectorAll(\'.bs-cls-chk\').forEach(c=>c.checked=false)">None</button></div></div>'+
+    '<div class="card" style="padding:14px;margin-bottom:10px">'+
+    '<label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;cursor:pointer;margin-bottom:8px"><input type="checkbox" id="bs_doTime" checked style="width:15px;height:15px"> Time (minutes)</label>'+
+    '<input type="number" id="bs_time" value="'+curTime+'" min="1" style="width:120px;font-size:13px;padding:7px 10px;border:1.5px solid var(--line);border-radius:8px;background:var(--lav-50);font-family:var(--font)">'+
+    '</div>'+
+    '<div class="card" style="padding:14px;margin-bottom:10px">'+
+    '<label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;cursor:pointer;margin-bottom:8px"><input type="checkbox" id="bs_doSchool" style="width:15px;height:15px"> School Name</label>'+
+    '<input id="bs_school" value="'+esc(curSchool)+'" style="width:100%;font-size:13px;padding:7px 10px;border:1.5px solid var(--line);border-radius:8px;background:var(--lav-50);font-family:var(--font)">'+
+    '</div>'+
+    '<div class="card" style="padding:14px;margin-bottom:10px">'+
+    '<label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;cursor:pointer;margin-bottom:8px"><input type="checkbox" id="bs_doInsEn" style="width:15px;height:15px"> Instructions (English papers)</label>'+
+    '<textarea id="bs_insEn" rows="2" style="width:100%;font-size:12px;padding:8px 10px;border:1.5px solid var(--line);border-radius:8px;background:var(--lav-50);font-family:var(--font);resize:vertical">'+esc(defInsEn)+'</textarea>'+
+    '</div>'+
+    '<div class="card" style="padding:14px;margin-bottom:10px">'+
+    '<label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;cursor:pointer;margin-bottom:8px"><input type="checkbox" id="bs_doInsHi" style="width:15px;height:15px"> Instructions (Hindi / Sanskrit papers)</label>'+
+    '<textarea id="bs_insHi" rows="2" style="width:100%;font-size:12px;padding:8px 10px;border:1.5px solid var(--line);border-radius:8px;background:var(--lav-50);font-family:var(--font);resize:vertical">'+esc(defInsHi)+'</textarea>'+
+    '</div>'+
+    '<input type="hidden" id="bs_assessId" value="'+assessId+'">',
+    '<button class="btn btn-dark" onclick="qpApplyBulkSettings()">Apply to Papers</button><button class="btn btn-ghost" onclick="closeModal()">Cancel</button>',true)
+}
+
+async function qpApplyBulkSettings(){
+  const assessId=$('bs_assessId')?.value
+  const selClasses=[...document.querySelectorAll('.bs-cls-chk:checked')].map(c=>c.value)
+  if(!selClasses.length){toast('Select at least one class','error');return}
+  const doTime=$('bs_doTime')?.checked
+  const doSchool=$('bs_doSchool')?.checked
+  const doInsEn=$('bs_doInsEn')?.checked
+  const doInsHi=$('bs_doInsHi')?.checked
+  if(!doTime&&!doSchool&&!doInsEn&&!doInsHi){toast('Tick at least one setting to apply','error');return}
+  const timeVal=parseInt($('bs_time')?.value)||60
+  const schoolVal=$('bs_school')?.value?.trim()||'SHIV PUBLIC SCHOOL'
+  const insEnVal=$('bs_insEn')?.value||''
+  const insHiVal=$('bs_insHi')?.value||''
+  const papers=_qpList.filter(p=>p.assessment_id===assessId&&selClasses.includes(p.class_id))
+  if(!papers.length){toast('No papers found for selected classes','error');return}
+  closeModal()
+  toast('Updating '+papers.length+' paper(s)…','info')
+  let done=0,failed=0
+  for(const p of papers){
+    const updates={}
+    let content=typeof p.content==='string'?JSON.parse(p.content):{...p.content}
+    let contentChanged=false
+    if(doTime){updates.time_minutes=timeVal}
+    if(doSchool){content.school_name=schoolVal;contentChanged=true}
+    if(doInsEn&&(p.language==='english')){content.general_instructions=insEnVal;contentChanged=true}
+    if(doInsHi&&(p.language==='hindi'||p.language==='sanskrit')){content.general_instructions=insHiVal;contentChanged=true}
+    if(contentChanged)updates.content=content
+    if(!Object.keys(updates).length){done++;continue}
+    updates.updated_at=new Date().toISOString()
+    const{error}=await sb.from('question_papers').update(updates).eq('paper_id',p.paper_id)
+    if(error){failed++;console.error('Bulk update failed for',p.paper_id,error)}
+    else{
+      if(doTime)p.time_minutes=timeVal
+      if(contentChanged)p.content=content
+      done++
+    }
+  }
+  toast(done+' paper(s) updated'+(failed?' · '+failed+' failed':''),'success')
 }
 
 function qpUpdateMarks(){
