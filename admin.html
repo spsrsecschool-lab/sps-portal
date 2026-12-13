@@ -8629,22 +8629,95 @@ async function loadRelievedList(){
     '</tr>').join('')+'</tbody></table></div></div>'
 }
 
+let _restoreHolidays=null
 async function restoreRelieved(eid, nm){
-  const ok=await new Promise(res=>{
-    openModal('Restore Student',
-      '<div style="font-size:14px;line-height:1.6">Restore <b>'+esc(nm)+'</b> to their class?</div>'+
-      '<div style="font-size:12.5px;color:var(--ink-soft);margin-top:8px">They will reappear in teacher views and be included in promotion again.</div>',
-      '<button class="btn btn-dark" id="rs_ok">Restore</button><button class="btn btn-ghost" id="rs_cancel">Cancel</button>')
-    $('rs_ok').onclick=()=>{closeModal();res(true)}
-    $('rs_cancel').onclick=()=>{closeModal();res(false)}
+  const{data:enr}=await sb.from('student_enrollments')
+    .select('enrollment_id,class_id,section_id,relieved_date,classes(name),class_sections(name)')
+    .eq('enrollment_id',eid).single()
+  if(!enr){toast('Student not found','error');return}
+  const relievedDate=enr.relieved_date||''
+  const label=(enr.classes?.name||'?')+'-'+(enr.class_sections?.name||'?')
+  const todayStr=(()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')})()
+  const{data:hols}=await sb.from('holidays').select('date,class_ids,holiday_type')
+    .eq('session_id',SESS?.session_id||'')
+  _restoreHolidays=hols||[]
+
+  openModal('Restore Student',
+    '<div style="font-size:14px;line-height:1.6">Restore <b>'+esc(nm)+'</b> to <b>'+esc(label)+'</b>?</div>'+
+    '<div class="form-row" style="margin-top:14px"><div class="fg"><label>Rejoining Date</label><input type="date" id="rs_rejoinDate" value="'+todayStr+'" onchange="restoreCalcDays(\''+eid+'\')"></div></div>'+
+    '<label style="display:flex;align-items:center;gap:8px;margin-top:10px;cursor:pointer;font-size:13px"><input type="checkbox" id="rs_markAbsent" checked onchange="restoreCalcDays(\''+eid+'\')" style="width:16px;height:16px"> Mark absent for all missed working days</label>'+
+    '<div id="rs_daysInfo" style="font-size:12px;color:var(--ink-soft);margin:8px 0 0 26px"></div>'+
+    '<div style="font-size:12.5px;color:var(--ink-soft);margin-top:12px;line-height:1.55">They will reappear in teacher views and be included in promotion again.</div>'+
+    '<input type="hidden" id="rs_eid" value="'+eid+'">'+
+    '<input type="hidden" id="rs_classId" value="'+enr.class_id+'">'+
+    '<input type="hidden" id="rs_relievedDate" value="'+relievedDate+'">',
+    '<button class="btn btn-dark" id="rs_ok">Restore</button><button class="btn btn-ghost" onclick="closeModal()">Cancel</button>')
+  $('rs_ok').onclick=()=>confirmRestore()
+  restoreCalcDays(eid)
+}
+
+function restoreCalcDays(){
+  const info=$('rs_daysInfo')
+  if(!info)return
+  const checked=$('rs_markAbsent')?.checked
+  if(!checked){info.textContent='';return}
+  const relievedDate=$('rs_relievedDate')?.value
+  const rejoinDate=$('rs_rejoinDate')?.value
+  if(!relievedDate||!rejoinDate){info.textContent='No relieved date on record — cannot calculate.';return}
+  const classId=$('rs_classId')?.value
+  const days=getWorkingDaysBetween(relievedDate,rejoinDate,classId)
+  info.textContent=days.length+' working day'+(days.length!==1?'s':'')+' will be marked absent'+(relievedDate?' (from '+fmtD(relievedDate)+' to day before '+fmtD(rejoinDate)+')':'')
+}
+
+function getWorkingDaysBetween(fromDate,toDate,classId){
+  const holSet=new Set()
+  ;(_restoreHolidays||[]).forEach(h=>{
+    if(h.class_ids&&h.class_ids.length){
+      if(!h.class_ids.includes(classId))return
+    }
+    holSet.add(h.date)
   })
-  if(!ok)return
+  const days=[]
+  const c=new Date(fromDate+'T12:00:00')
+  const end=new Date(toDate+'T12:00:00')
+  end.setDate(end.getDate()-1)
+  while(c<=end){
+    const ds=c.getFullYear()+'-'+String(c.getMonth()+1).padStart(2,'0')+'-'+String(c.getDate()).padStart(2,'0')
+    if(c.getDay()!==0&&!holSet.has(ds))days.push(ds)
+    c.setDate(c.getDate()+1)
+  }
+  return days
+}
+
+async function confirmRestore(){
+  const eid=$('rs_eid')?.value
+  const rejoinDate=$('rs_rejoinDate')?.value
+  const markAbsent=$('rs_markAbsent')?.checked
+  const classId=$('rs_classId')?.value
+  const relievedDate=$('rs_relievedDate')?.value
+  if(!eid)return
+  closeModal()
+
+  if(markAbsent&&relievedDate&&rejoinDate){
+    const days=getWorkingDaysBetween(relievedDate,rejoinDate,classId)
+    if(days.length){
+      toast('Marking '+days.length+' absent day(s)…','info')
+      const inserts=days.map(d=>({enrollment_id:eid,date:d,status:'absent',marked_by:SPS.admin?.admin_id||null,submitted_at:new Date().toISOString()}))
+      for(let i=0;i<inserts.length;i+=500){
+        const batch=inserts.slice(i,i+500)
+        const{error}=await sb.from('student_attendance').upsert(batch,{onConflict:'enrollment_id,date',ignoreDuplicates:false})
+        if(error){toast('Attendance backfill error: '+error.message,'error');break}
+      }
+    }
+  }
+
   const{error}=await sb.from('student_enrollments').update({
     relieved:false, relieved_date:null, relieved_by:null, relieved_reason:null
   }).eq('enrollment_id',eid)
-  if(error){toast('Failed: '+error.message,'error');return}
-  toast('✓ '+nm+' restored','success')
+  if(error){toast('Restore failed: '+error.message,'error');return}
+  toast('Student restored'+(markAbsent?' with attendance backfilled':''),'success')
   loadRelievedList()
+  loadRelieveActive()
 }
 
 async function loadPromotionShell(){$('pr_class').innerHTML='<option value="">Select class</option>'+ALL_CLASSES.filter(c=>c.is_active).map(c=>'<option value="'+c.class_id+'" data-name="'+esc(c.name)+'">'+esc(c.name)+'</option>').join('')}
