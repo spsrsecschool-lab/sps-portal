@@ -561,7 +561,8 @@ tbody tr:hover td{background:var(--lav-50)}
   .qp-preview{max-width:210mm;margin:0 auto;background:#fff;border:1px solid var(--line);border-radius:var(--radius-md);padding:0.2in;font-family:'Times New Roman',Times,serif;font-size:11pt;color:#000;line-height:1.35}
   .qp-preview *{color:#000}
   @font-face{font-family:'QP Mixed';src:local('Nirmala UI'),local('Mangal');unicode-range:U+0900-097F,U+A8E0-A8FF,U+1CD0-1CFF,U+200C-200D,U+20B9,U+25CC}
-  .qp-preview[data-lang="hindi"],.qp-preview[data-lang="sanskrit"]{font-family:'QP Mixed','Times New Roman',Times,serif;font-size:11pt}
+  .qp-preview[data-lang="hindi"],.qp-preview[data-lang="sanskrit"],.qp-preview[data-lang="bilingual"]{font-family:'QP Mixed','Times New Roman',Times,serif;font-size:11pt}
+  .qp-alt{display:block;font-size:10.5pt;color:#222;margin-top:1px}
   .qp-preview-header{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:4px;border-bottom:2px solid #000;padding-bottom:8px}
   .qp-preview-header .col-left{flex:0 0 22%;font-size:11pt;font-weight:700;word-wrap:break-word;overflow-wrap:break-word}
   .qp-preview-header .col-right{flex:0 0 14%;font-size:11pt;font-weight:700;text-align:right}
@@ -14269,7 +14270,8 @@ const QP_DEFAULT_INSTRUCTIONS={
 const QP_LABELS={
   english:{qPrefix:'Q',classLabel:'CLASS',subjectLabel:'SUBJECT',mmLabel:'M.M.',timeLabel:'TIME',hrUnit:'hr.',minUnit:'min.',colA:'Column A',colB:'Column B',optLabels:['(a)','(b)','(c)','(d)']},
   hindi:{qPrefix:'प्र०',classLabel:'कक्षा',subjectLabel:'विषय',mmLabel:'पू.अं.',timeLabel:'समय',hrUnit:'घंटा',minUnit:'मिनट',colA:'स्तम्भ अ',colB:'स्तम्भ ब',optLabels:['(क)','(ख)','(ग)','(घ)']},
-  sanskrit:{qPrefix:'प्र०',classLabel:'कक्षा',subjectLabel:'विषय',mmLabel:'पू.अं.',timeLabel:'समय',hrUnit:'घंटा',minUnit:'मिनट',colA:'स्तम्भ अ',colB:'स्तम्भ ब',optLabels:['(क)','(ख)','(ग)','(घ)']}
+  sanskrit:{qPrefix:'प्र०',classLabel:'कक्षा',subjectLabel:'विषय',mmLabel:'पू.अं.',timeLabel:'समय',hrUnit:'घंटा',minUnit:'मिनट',colA:'स्तम्भ अ',colB:'स्तम्भ ब',optLabels:['(क)','(ख)','(ग)','(घ)']},
+  bilingual:{qPrefix:'Q',classLabel:'CLASS',subjectLabel:'SUBJECT',mmLabel:'M.M.',timeLabel:'TIME',hrUnit:'hr.',minUnit:'min.',colA:'Column A',colB:'Column B',optLabels:['(a)','(b)','(c)','(d)']}
 }
 function _qpL(key){return (QP_LABELS[(_qpCurrent?.language)||'english']||QP_LABELS.english)[key]}
 function _qpFmt(s){return esc(s).replace(/\|(.+?)\|/g,'<u>$1</u>')}
@@ -14621,11 +14623,12 @@ function renderQPBuilder(){
   h+='<div class="form-row">'
   h+='<div class="fg"><label>Max Marks *</label><input type="number" id="qp_maxmarks" value="'+c.max_marks+'" min="1" oninput="qpUpdateMarks()"></div>'
   h+='<div class="fg"><label>Time (minutes)</label><input type="number" id="qp_time" value="'+c.time_minutes+'" min="1"></div>'
-  h+='<div class="fg"><label>Language</label><select id="qp_lang" onchange="qpOnLanguageChange(this.value)"><option value="english"'+(c.language==='english'?' selected':'')+'>English</option><option value="hindi"'+(c.language==='hindi'?' selected':'')+'>Hindi</option><option value="sanskrit"'+(c.language==='sanskrit'?' selected':'')+'>Sanskrit</option></select></div>'
+  h+='<div class="fg"><label>Language</label><select id="qp_lang" onchange="qpOnLanguageChange(this.value)"><option value="english"'+(c.language==='english'?' selected':'')+'>English</option><option value="hindi"'+(c.language==='hindi'?' selected':'')+'>Hindi</option><option value="sanskrit"'+(c.language==='sanskrit'?' selected':'')+'>Sanskrit</option><option value="bilingual"'+(c.language==='bilingual'?' selected':'')+'>Bilingual (Eng + Hindi)</option></select></div>'
   h+='<div class="fg"><label>Title (optional)</label><input id="qp_title" value="'+esc(c.title||'')+'" placeholder="Auto-generated if blank"></div>'
   h+='</div>'
   h+='<div class="form-row"><div class="fg" style="flex:1"><label>General Instructions</label>'
   h+='<textarea id="qp_instructions" rows="2" style="width:100%;font-size:12px;padding:8px 10px;border:1.5px solid var(--line);border-radius:var(--radius-sm);background:var(--lav-50);font-family:var(--font);resize:vertical" onchange="_qpCurrent.content.general_instructions=this.value">'+esc(ct.general_instructions||'')+'</textarea>'
+  if(c.language==='bilingual') h+='<textarea id="qp_instructions_alt" rows="2" placeholder="Hindi General Instructions" style="width:100%;font-size:12px;padding:8px 10px;border:1.5px solid var(--line);border-radius:var(--radius-sm);background:#fff7ed;font-family:var(--font);resize:vertical;margin-top:4px" onchange="_qpCurrent.content.general_instructions_alt=this.value">'+esc(ct.general_instructions_alt||'')+'</textarea>'
   h+='<button class="btn btn-ghost btn-xs" style="margin-top:4px;width:fit-content" onclick="qpSaveDefaultInstructions()">Set Default</button>'
   h+='</div></div>'
   h+='</div>'
@@ -14663,6 +14666,7 @@ function renderQPBuilder(){
     h+='<div class="qp-section-card'+secActive+'" data-sid="'+sec.id+'" onclick="qpSelectCard(\'s\',\''+sec.id+'\')">'
     h+='<div class="qp-section-head">'
     h+='<input value="'+esc(sec.title||'')+'" data-field="sec-title-'+sec.id+'" placeholder="Section Title (e.g. SECTION A)" onchange="qpUpdateSectionTitle(\''+sec.id+'\',this.value)" onclick="event.stopPropagation()" onfocus="event.stopPropagation()">'
+    if(_qpCurrent?.language==='bilingual') h+='<input value="'+esc(sec.title_alt||'')+'" data-field="sec-title-alt-'+sec.id+'" placeholder="Hindi section title" style="background:#fff7ed;font-size:11px;max-width:200px" onchange="qpUpdateSectionTitleAlt(\''+sec.id+'\',this.value)" onclick="event.stopPropagation()" onfocus="event.stopPropagation()">'
     h+='<button class="btn btn-ghost btn-xs" onclick="event.stopPropagation();moveQP(\'section\',\''+sec.id+'\',-1)" title="Move up">&#9650;</button>'
     h+='<button class="btn btn-ghost btn-xs" onclick="event.stopPropagation();moveQP(\'section\',\''+sec.id+'\',1)" title="Move down">&#9660;</button>'
     h+='<button class="btn btn-danger btn-xs" onclick="event.stopPropagation();removeQPSection(\''+sec.id+'\')" title="Delete section">&#10005;</button>'
@@ -14738,6 +14742,7 @@ function renderQPBuilder(){
 }
 
 function renderQPQuestionCard(q,seqNum){
+  const _isBi=(_qpCurrent?.language)==='bilingual'
   const qNo='Q'+seqNum
   const sps=q.subparts||[]
   const isEqual=q.marks_mode==='equal'
@@ -14772,6 +14777,7 @@ function renderQPQuestionCard(q,seqNum){
 
   // Heading
   h+='<div style="margin-bottom:6px"><input data-field="qheading-'+q.id+'" value="'+esc(q.heading||'')+'" placeholder="Heading (e.g. Answer the following questions:)" style="width:100%;font-size:12px;padding:6px 10px;border:1.5px solid var(--line);border-radius:var(--radius-sm);background:var(--lav-50);font-family:var(--font)" onchange="qpSetField(\''+q.id+'\',\'heading\',this.value)"></div>'
+  if(_isBi) h+='<div style="margin-bottom:6px"><input data-field="qheading-alt-'+q.id+'" value="'+esc(q.heading_alt||'')+'" placeholder="Hindi heading" style="width:100%;font-size:12px;padding:6px 10px;border:1.5px solid var(--line);border-radius:var(--radius-sm);background:#fff7ed;font-family:var(--font)" onchange="qpSetField(\''+q.id+'\',\'heading_alt\',this.value)"></div>'
 
   // Math toolbar toggle
   h+='<button class="btn btn-ghost btn-xs" onclick="qpToggleMathPanel(\''+q.id+'\')" style="margin-bottom:4px;font-family:var(--mono)">fx Math</button>'
@@ -14781,6 +14787,7 @@ function renderQPQuestionCard(q,seqNum){
   const _hideText=isMatch||isMCQ||q.type==='fill_blank'||q.type==='true_false'
   if(!_hideText&&(!sps.length||q.text)){
     h+='<textarea data-field="qtxt-'+q.id+'" placeholder="Question text ($..$ math, |..| underline)" style="width:100%;min-height:50px;font-size:12px;padding:8px 10px;border:1.5px solid var(--line);border-radius:var(--radius-sm);background:var(--lav-50);font-family:var(--font);resize:vertical;margin-bottom:6px" onchange="qpSetField(\''+q.id+'\',\'text\',this.value)">'+esc(q.text||'')+'</textarea>'
+    if(_isBi) h+='<textarea data-field="qtxt-alt-'+q.id+'" placeholder="Hindi question text" style="width:100%;min-height:50px;font-size:12px;padding:8px 10px;border:1.5px solid var(--line);border-radius:var(--radius-sm);background:#fff7ed;font-family:var(--font);resize:vertical;margin-bottom:6px" onchange="qpSetField(\''+q.id+'\',\'text_alt\',this.value)">'+esc(q.text_alt||'')+'</textarea>'
   }
 
   // Image upload (all types)
@@ -14821,6 +14828,7 @@ function renderQPQuestionCard(q,seqNum){
       h+='<div class="qp-subpart-row" data-spid="'+sp.id+'">'
       h+='<span class="sp-label">'+spLabel+'</span>'
       h+='<textarea data-field="sptxt-'+sp.id+'" placeholder="Sub-part text" onchange="qpSetSubpartField(\''+q.id+'\',\''+sp.id+'\',\'text\',this.value)">'+esc(sp.text||'')+'</textarea>'
+      if(_isBi) h+='<textarea data-field="sptxt-alt-'+sp.id+'" placeholder="Hindi" style="background:#fff7ed;min-height:28px;font-size:11px" onchange="qpSetSubpartField(\''+q.id+'\',\''+sp.id+'\',\'text_alt\',this.value)">'+esc(sp.text_alt||'')+'</textarea>'
       h+='<input type="number" data-field="spmarks-'+sp.id+'" value="'+(sp.marks||0)+'" min="0" step="0.5" '+(isEqual?'disabled':'')+' onchange="qpSetSubpartMarks(\''+q.id+'\',\''+sp.id+'\',this.value)" title="Marks" style="width:55px">'
       if(!isEqual)h+='<span style="font-size:10px;color:var(--ink-faint);padding-top:8px">['+(sp.marks||0)+']</span>'
       h+='<label class="btn btn-ghost btn-xs" style="cursor:pointer;padding-top:6px" title="Image"><input type="file" accept="image/*" style="display:none" onchange="uploadQPImage(this,\''+sp.id+'\',\'subpart\',\''+q.id+'\')">&#128247;</label>'
@@ -14843,6 +14851,7 @@ function renderQPQuestionCard(q,seqNum){
         oLabels.forEach((ol,oi)=>{
           h+='<div class="qp-option-row"><span>'+ol+'</span>'
           h+='<input data-field="opt-'+sp.id+'-'+oi+'" value="'+esc((opts[oi]||{}).text||'')+'" placeholder="Option '+ol+'" onchange="qpSetOption(\''+q.id+'\',\''+sp.id+'\','+oi+',this.value)">'
+          if(_isBi) h+='<input data-field="opt-alt-'+sp.id+'-'+oi+'" value="'+esc((opts[oi]||{}).text_alt||'')+'" placeholder="Hindi" style="background:#fff7ed;font-size:11px;max-width:200px" onchange="qpSetOptionAlt(\''+q.id+'\',\''+sp.id+'\','+oi+',this.value)">'
           h+='</div>'
         })
         h+='</div>'
@@ -14867,6 +14876,7 @@ function renderQPQuestionCard(q,seqNum){
           h+='<div class="qp-nested-subpart-row" data-nid="'+kid.id+'">'
           h+='<span class="sp-label">'+kidLabel+'</span>'
           h+='<textarea data-field="ntxt-'+kid.id+'" placeholder="Sub-item text" onchange="qpSetNestedField(\''+q.id+'\',\''+sp.id+'\',\''+kid.id+'\',\'text\',this.value)">'+esc(kid.text||'')+'</textarea>'
+          if(_isBi) h+='<textarea data-field="ntxt-alt-'+kid.id+'" placeholder="Hindi" style="background:#fff7ed;min-height:28px;font-size:11px" onchange="qpSetNestedField(\''+q.id+'\',\''+sp.id+'\',\''+kid.id+'\',\'text_alt\',this.value)">'+esc(kid.text_alt||'')+'</textarea>'
           h+='<button class="btn btn-ghost btn-xs" onclick="removeQPNestedSubpart(\''+q.id+'\',\''+sp.id+'\',\''+kid.id+'\')" style="padding-top:6px" title="Delete">&#10005;</button>'
           h+='</div>'
           // MCQ options for sub-items when subpart type is MCQ
@@ -14876,6 +14886,7 @@ function renderQPQuestionCard(q,seqNum){
             oLabels2.forEach((ol,oi)=>{
               h+='<div class="qp-option-row"><span>'+ol+'</span>'
               h+='<input data-field="nopt-'+kid.id+'-'+oi+'" value="'+esc((kid.options[oi]||{}).text||'')+'" placeholder="Option '+ol+'" onchange="qpSetNestedOption(\''+q.id+'\',\''+sp.id+'\',\''+kid.id+'\','+oi+',this.value)">'
+              if(_isBi) h+='<input data-field="nopt-alt-'+kid.id+'-'+oi+'" value="'+esc((kid.options[oi]||{}).text_alt||'')+'" placeholder="Hindi" style="background:#fff7ed;font-size:11px;max-width:200px" onchange="qpSetNestedOptionAlt(\''+q.id+'\',\''+sp.id+'\',\''+kid.id+'\','+oi+',this.value)">'
               h+='</div>'
             })
             h+='</div>'
@@ -14971,6 +14982,26 @@ function removeQPSection(sid){
 function qpUpdateSectionTitle(sid,val){
   const sec=_qpCurrent.content.sections.find(s=>s.id===sid)
   if(sec)sec.title=val
+}
+function qpUpdateSectionTitleAlt(sid,val){
+  const sec=_qpCurrent.content.sections.find(s=>s.id===sid)
+  if(sec)sec.title_alt=val
+}
+function qpSetOptionAlt(qid,spid,idx,val){
+  const q=_qpCurrent.content.questions.find(x=>x.id===qid)
+  if(!q)return
+  const sp=q.subparts.find(s=>s.id===spid)
+  if(!sp||!sp.options||!sp.options[idx])return
+  sp.options[idx].text_alt=val
+}
+function qpSetNestedOptionAlt(qid,spid,childId,idx,val){
+  const q=_qpCurrent.content.questions.find(x=>x.id===qid)
+  if(!q)return
+  const sp=q.subparts.find(s=>s.id===spid)
+  if(!sp||!sp.children)return
+  const kid=sp.children.find(c=>c.id===childId)
+  if(!kid||!kid.options||!kid.options[idx])return
+  kid.options[idx].text_alt=val
 }
 
 function addQPQuestion(sectionId){
@@ -15334,17 +15365,18 @@ function qpOnLanguageChange(newLang){
   const c=_qpCurrent
   const oldLang=c.language||'english'
   c.language=newLang
-  const oldDefault=_qpGetDefaultInstructions(oldLang)
-  const oldHardcoded=QP_DEFAULT_INSTRUCTIONS[oldLang]||''
+  const effLang=newLang==='bilingual'?'english':newLang
+  const oldDefault=_qpGetDefaultInstructions(oldLang==='bilingual'?'english':oldLang)
+  const oldHardcoded=QP_DEFAULT_INSTRUCTIONS[oldLang==='bilingual'?'english':oldLang]||''
   const curInstr=c.content.general_instructions||''
   if(!curInstr||curInstr===oldDefault||curInstr===oldHardcoded){
-    c.content.general_instructions=_qpGetDefaultInstructions(newLang)
+    c.content.general_instructions=_qpGetDefaultInstructions(effLang)
     const el=$('qp_instructions')
     if(el)el.value=c.content.general_instructions
   }
   c.content.questions.forEach(q=>{
     if(_qpIsDefaultHeading(q.heading)){
-      q.heading=(QP_DEFAULT_HEADINGS[newLang]||QP_DEFAULT_HEADINGS.english)[q.type]||q.heading
+      q.heading=(QP_DEFAULT_HEADINGS[effLang]||QP_DEFAULT_HEADINGS.english)[q.type]||q.heading
     }
   })
   renderQPBuilder()
@@ -16198,21 +16230,35 @@ function _qpRenderOnePaper(c){
   const ct=c.content
   if(!ct)return ''
   const lang=c.language||'english'
+  const isBi=lang==='bilingual'
   const className=(ALL_CLASSES.find(x=>x.class_id===c.class_id)||{}).name||'?'
   const subjName=(ALL_SUBJECTS.find(x=>x.subject_id===c.subject_id)||{}).name||'?'
   const assessName=c.assessment_id?(_qpAssessments.find(x=>x.assessment_id===c.assessment_id)||{}).name||'':'EXAM'
   const sessLabel=SESS?.session_id||''
   const schoolName=ct.school_name||'SHIV PUBLIC SCHOOL'
   const ll=QP_LABELS[lang]||QP_LABELS.english
+  const llH=isBi?QP_LABELS.hindi:null
   const timeStr=c.time_minutes>=60?(c.time_minutes/60)+' '+ll.hrUnit:(c.time_minutes+' '+ll.minUnit)
+  const timeStrH=isBi&&c.time_minutes>=60?(c.time_minutes/60)+' '+llH.hrUnit:isBi?(c.time_minutes+' '+llH.minUnit):''
+  function alt(t){return t?'<span class="qp-alt qp-math-render">'+_qpFmt(t).replace(/\n/g,'<br>')+'</span>':''}
 
   let h='<div class="qp-batch-paper qp-preview" data-lang="'+lang+'">'
   h+='<div class="qp-preview-header">'
-  h+='<div class="col-left">'+ll.classLabel+' – '+esc(className).toUpperCase()+'<br>'+ll.subjectLabel+' – '+esc(subjName).toUpperCase()+'</div>'
-  h+='<div class="col-center"><div class="school">'+esc(schoolName)+'</div><div class="assess">'+esc(assessName).toUpperCase()+(sessLabel?' ('+esc(sessLabel)+')':'')+'</div></div>'
-  h+='<div class="col-right">'+ll.mmLabel+' '+c.max_marks+'<br>'+ll.timeLabel+'- '+timeStr+'</div>'
+  if(isBi){
+    h+='<div class="col-left">'+ll.classLabel+' / '+llH.classLabel+' – '+esc(className).toUpperCase()+'<br>'+ll.subjectLabel+' / '+llH.subjectLabel+' – '+esc(subjName).toUpperCase()+'</div>'
+    h+='<div class="col-center"><div class="school">'+esc(schoolName)+'</div><div class="assess">'+esc(assessName).toUpperCase()+(sessLabel?' ('+esc(sessLabel)+')':'')+'</div></div>'
+    h+='<div class="col-right">'+ll.mmLabel+' / '+llH.mmLabel+' '+c.max_marks+'<br>'+ll.timeLabel+' / '+llH.timeLabel+'- '+timeStr+'</div>'
+  }else{
+    h+='<div class="col-left">'+ll.classLabel+' – '+esc(className).toUpperCase()+'<br>'+ll.subjectLabel+' – '+esc(subjName).toUpperCase()+'</div>'
+    h+='<div class="col-center"><div class="school">'+esc(schoolName)+'</div><div class="assess">'+esc(assessName).toUpperCase()+(sessLabel?' ('+esc(sessLabel)+')':'')+'</div></div>'
+    h+='<div class="col-right">'+ll.mmLabel+' '+c.max_marks+'<br>'+ll.timeLabel+'- '+timeStr+'</div>'
+  }
   h+='</div>'
-  if(ct.general_instructions) h+='<div class="qp-general-instructions">'+esc(ct.general_instructions)+'</div>'
+  if(ct.general_instructions){
+    h+='<div class="qp-general-instructions">'+esc(ct.general_instructions)
+    if(isBi&&ct.general_instructions_alt) h+='<br>'+esc(ct.general_instructions_alt)
+    h+='</div>'
+  }
 
   const sections=(ct.sections||[]).sort((a,b)=>(a.sort_order||0)-(b.sort_order||0))
   const questions=(ct.questions||[]).sort((a,b)=>(a.sort_order||0)-(b.sort_order||0))
@@ -16241,9 +16287,18 @@ function _qpRenderOnePaper(c){
     qh+='<div class="qp-q-head"><span class="qnum"><b>'+ll.qPrefix+qNum+'.</b>&nbsp;</span><span class="qtxt">'+(q.heading?'<b>'+_qpFmt(q.heading)+'</b>':'')+(q.text&&!hasHT?'<span class="qp-math-render" style="font-weight:normal">'+_qpFmt(q.text).replace(/\n/g,'<br>')+'</span>':'')+'</span>'
     if(marksStr)qh+='<span class="qmarks"><b>'+marksStr+'</b></span>'
     qh+='</div>'
-    if(hasHT)qh+='<div class="qp-q-body"><span class="qp-math-render">'+_qpFmt(q.text).replace(/\n/g,'<br>')+'</span></div>'
+    if(isBi){
+      if(q.heading_alt) qh+='<div style="margin:0 0 1px 28px"><b class="qp-alt qp-math-render">'+_qpFmt(q.heading_alt)+'</b></div>'
+      if(q.text_alt&&!hasHT) qh+='<div style="margin:0 0 2px 28px">'+alt(q.text_alt)+'</div>'
+    }
+    if(hasHT){
+      qh+='<div class="qp-q-body"><span class="qp-math-render">'+_qpFmt(q.text).replace(/\n/g,'<br>')+'</span></div>'
+      if(isBi&&q.text_alt) qh+='<div class="qp-q-body">'+alt(q.text_alt)+'</div>'
+    }
     if(q.attempt_any&&sps.length){
-      const note=lang==='hindi'||lang==='sanskrit'?'कोई '+q.attempt_any+' प्रश्न हल कीजिए (कुल '+sps.length+' में से)':'Attempt any '+q.attempt_any+' out of '+sps.length+'.'
+      let note='Attempt any '+q.attempt_any+' out of '+sps.length+'.'
+      if(isBi) note+=' / कोई '+q.attempt_any+' प्रश्न हल कीजिए (कुल '+sps.length+' में से)'
+      else if(lang==='hindi'||lang==='sanskrit') note='कोई '+q.attempt_any+' प्रश्न हल कीजिए (कुल '+sps.length+' में से)'
       qh+='<div class="qp-attempt-note">'+note+'</div>'
     }
     if(q.image_url){const qSz=q.image_size||100;qh+='<img src="'+esc(R2.url(q.image_url))+'" class="qp-img-preview" style="margin-left:28px'+(qSz!==100?';max-width:'+(qSz*3)+'px;max-height:none':'')+'">'}
@@ -16255,7 +16310,7 @@ function _qpRenderOnePaper(c){
     if(!isMatch){
       const hasNested=sps.some(sp=>(sp.children||[]).length>0)
       const hasMCQ=sps.some(sp=>(sp.type||q.type)==='mcq')
-      const canInline=!hasNested&&!hasMCQ&&q.type!=='mcq'&&isEqual&&sps.length>1&&sps.every(sp=>!sp.image_url&&(sp.text||'').length<40&&!(sp.text||'').includes('\n'))
+      const canInline=!isBi&&!hasNested&&!hasMCQ&&q.type!=='mcq'&&isEqual&&sps.length>1&&sps.every(sp=>!sp.image_url&&(sp.text||'').length<40&&!(sp.text||'').includes('\n'))
       if(canInline){
         const inlineCols=sps.length<=3?'style="grid-template-columns:repeat('+sps.length+',1fr)"':''
         qh+='<div class="qp-sp-inline" '+inlineCols+'>'
@@ -16266,7 +16321,9 @@ function _qpRenderOnePaper(c){
           const spLabel='('+toRoman(spi+1)+')'
           let spMarks=''
           if(!isEqual&&sp.marks)spMarks='<b>['+(sp.marks)+']</b>'
-          qh+='<div class="qp-sp"><div class="qp-sp-head"><span class="sp-label">'+spLabel+'</span><span style="flex:1;min-width:0"><span class="qp-math-render">'+_qpFmt(sp.text||'').replace(/\n/g,'<br>')+'</span></span>'
+          qh+='<div class="qp-sp"><div class="qp-sp-head"><span class="sp-label">'+spLabel+'</span><span style="flex:1;min-width:0"><span class="qp-math-render">'+_qpFmt(sp.text||'').replace(/\n/g,'<br>')+'</span>'
+          if(isBi&&sp.text_alt) qh+='<br>'+alt(sp.text_alt)
+          qh+='</span>'
           if(spMarks)qh+='<span class="sp-marks">'+spMarks+'</span>'
           qh+='</div>'
           if(sp.image_url){const spSz=sp.image_size||100;qh+='<img src="'+esc(R2.url(sp.image_url))+'" class="qp-img-preview"'+(spSz!==100?' style="max-width:'+(spSz*3)+'px;max-height:none"':'')+'>'}
@@ -16275,22 +16332,32 @@ function _qpRenderOnePaper(c){
             const oLabels=ll.optLabels
             const filled=sp.options.map((o,oi)=>({o,oi})).filter(({o})=>(o.text||'').trim())
             if(filled.length){
-              const short=filled.every(({o})=>(o.text||'').length<30)
+              const short=!isBi&&filled.every(({o})=>(o.text||'').length<30)
               if(short){qh+='<div class="qp-opt-inline">'+filled.map(({o,oi})=>'<span>'+(oLabels[oi]||o.label)+' <span class="qp-math-render">'+_qpFmt(o.text)+'</span></span>').join('')+'</div>'}
-              else{filled.forEach(({o,oi})=>{qh+='<div class="qp-opt">'+(oLabels[oi]||o.label)+' <span class="qp-math-render">'+_qpFmt(o.text)+'</span></div>'})}
+              else{filled.forEach(({o,oi})=>{
+                qh+='<div class="qp-opt">'+(oLabels[oi]||o.label)+' <span class="qp-math-render">'+_qpFmt(o.text)+'</span>'
+                if(isBi&&o.text_alt) qh+='<br><span class="qp-alt qp-math-render" style="margin-left:20px">'+_qpFmt(o.text_alt)+'</span>'
+                qh+='</div>'
+              })}
             }
           }
           const kids=sp.children||[]
           kids.forEach((kid,ki)=>{
             const kidLabel=ll.optLabels[ki]||(String.fromCharCode(97+ki)+')')
-            qh+='<div class="qp-nested"><div class="qp-nested-head"><span>'+kidLabel+' <span class="qp-math-render">'+_qpFmt(kid.text||'').replace(/\n/g,'<br>')+'</span></span></div>'
+            qh+='<div class="qp-nested"><div class="qp-nested-head"><span>'+kidLabel+' <span class="qp-math-render">'+_qpFmt(kid.text||'').replace(/\n/g,'<br>')+'</span>'
+            if(isBi&&kid.text_alt) qh+='<br>'+alt(kid.text_alt)
+            qh+='</span></div>'
             if(spType==='mcq'&&kid.options&&kid.options.length){
               const oLabels2=ll.optLabels
               const filled2=kid.options.map((o,oi)=>({o,oi})).filter(({o})=>(o.text||'').trim())
               if(filled2.length){
-                const short2=filled2.every(({o})=>(o.text||'').length<30)
+                const short2=!isBi&&filled2.every(({o})=>(o.text||'').length<30)
                 if(short2){qh+='<div class="qp-nested-opt-inline">'+filled2.map(({o,oi})=>'<span>'+(oLabels2[oi]||o.label)+' <span class="qp-math-render">'+_qpFmt(o.text)+'</span></span>').join('')+'</div>'}
-                else{filled2.forEach(({o,oi})=>{qh+='<div class="qp-nested-opt">'+(oLabels2[oi]||o.label)+' <span class="qp-math-render">'+_qpFmt(o.text)+'</span></div>'})}
+                else{filled2.forEach(({o,oi})=>{
+                  qh+='<div class="qp-nested-opt">'+(oLabels2[oi]||o.label)+' <span class="qp-math-render">'+_qpFmt(o.text)+'</span>'
+                  if(isBi&&o.text_alt) qh+='<br><span class="qp-alt qp-math-render" style="margin-left:20px">'+_qpFmt(o.text_alt)+'</span>'
+                  qh+='</div>'
+                })}
               }
             }
             qh+='</div>'
@@ -16307,10 +16374,13 @@ function _qpRenderOnePaper(c){
     const unsectioned=questions.filter(q=>!q.section_id)
     unsectioned.forEach(q=>{h+=renderQ(q)})
     sections.forEach(sec=>{
-      h+='<div class="qp-section-title">'+esc(sec.title||'')+'</div>'
+      h+='<div class="qp-section-title">'+esc(sec.title||'')
+      if(isBi&&sec.title_alt) h+='<br>'+esc(sec.title_alt)
+      h+='</div>'
       if(sec.attempt_any){
         const secQCount=questions.filter(q=>q.section_id===sec.id).length
-        const note=lang==='hindi'||lang==='sanskrit'?'इस खण्ड में से कोई '+sec.attempt_any+' प्रश्न हल कीजिए (कुल '+secQCount+' में से)':'Attempt any '+sec.attempt_any+' out of '+secQCount+' questions from this section.'
+        let note=lang==='hindi'||lang==='sanskrit'?'इस खण्ड में से कोई '+sec.attempt_any+' प्रश्न हल कीजिए (कुल '+secQCount+' में से)':'Attempt any '+sec.attempt_any+' out of '+secQCount+' questions from this section.'
+        if(isBi) note+=' / इस खण्ड में से कोई '+sec.attempt_any+' प्रश्न हल कीजिए (कुल '+secQCount+' में से)'
         h+='<div class="qp-attempt-note" style="text-align:center;margin:0 0 8px">'+note+'</div>'
       }
       questions.filter(q=>q.section_id===sec.id).forEach(q=>{h+=renderQ(q)})
