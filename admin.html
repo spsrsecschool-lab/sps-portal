@@ -8566,7 +8566,7 @@ function renderRelieveActive(){
       '<td>'+esc(e.students?.father_name||'—')+'</td>'+
       '<td>'+esc(e.classes?.name||'?')+'-'+esc(e.class_sections?.name||'?')+'</td>'+
       '<td class="mono">'+(e.s_no||'—')+'</td>'+
-      '<td><button class="btn btn-danger btn-xs" data-eid="'+e.enrollment_id+'" onclick="openRelieveModal(this.dataset.eid)">Relieve</button></td>'+
+      '<td style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn btn-soft btn-xs" data-eid="'+e.enrollment_id+'" data-cid="'+e.class_id+'" data-nm="'+esc(e.students?.full_name||'student')+'" onclick="openBackfillModal(this.dataset.eid,this.dataset.cid,this.dataset.nm)">Backfill Absent</button><button class="btn btn-danger btn-xs" data-eid="'+e.enrollment_id+'" onclick="openRelieveModal(this.dataset.eid)">Relieve</button></td>'+
     '</tr>').join('')+'</tbody></table></div></div>'
 }
 
@@ -8720,6 +8720,43 @@ async function confirmRestore(){
   loadRelieveActive()
 }
 
+async function openBackfillModal(eid,classId,nm){
+  const{data:hols}=await sb.from('holidays').select('date,class_ids,holiday_type').eq('session_id',SESS?.session_id||'')
+  _restoreHolidays=hols||[]
+  const todayStr=(()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')})()
+  openModal('Backfill Absent Days',
+    '<div style="font-size:14px;line-height:1.6">Mark absent days for <b>'+esc(nm)+'</b></div>'+
+    '<div class="form-row" style="margin-top:14px"><div class="fg"><label>From Date</label><input type="date" id="bf_from" onchange="backfillCalcDays()"></div><div class="fg"><label>To Date</label><input type="date" id="bf_to" value="'+todayStr+'" onchange="backfillCalcDays()"></div></div>'+
+    '<div id="bf_daysInfo" style="font-size:12px;color:var(--ink-soft);margin:8px 0 0 0"></div>'+
+    '<input type="hidden" id="bf_eid" value="'+eid+'"><input type="hidden" id="bf_classId" value="'+classId+'">',
+    '<button class="btn btn-dark" id="bf_ok">Mark Absent</button><button class="btn btn-ghost" onclick="closeModal()">Cancel</button>')
+  $('bf_ok').onclick=()=>confirmBackfill()
+  backfillCalcDays()
+}
+function backfillCalcDays(){
+  const info=$('bf_daysInfo')
+  if(!info)return
+  const from=$('bf_from')?.value, to=$('bf_to')?.value
+  if(!from||!to){info.textContent='Select both dates';return}
+  if(from>=to){info.textContent='From date must be before to date';return}
+  const days=getWorkingDaysBetween(from,to,$('bf_classId')?.value)
+  info.textContent=days.length+' working day'+(days.length!==1?'s':'')+' will be marked absent ('+fmtD(from)+' to '+fmtD(to)+')'
+}
+async function confirmBackfill(){
+  const eid=$('bf_eid')?.value,from=$('bf_from')?.value,to=$('bf_to')?.value,classId=$('bf_classId')?.value
+  if(!eid||!from||!to||from>=to){toast('Select valid date range','error');return}
+  const days=getWorkingDaysBetween(from,to,classId)
+  if(!days.length){toast('No working days in this range','error');return}
+  closeModal()
+  toast('Marking '+days.length+' absent day(s)…','info')
+  const inserts=days.map(d=>({enrollment_id:eid,date:d,status:'Absent',marked_by:SPS.admin?.admin_id||null,submitted_at:new Date().toISOString()}))
+  for(let i=0;i<inserts.length;i+=500){
+    const batch=inserts.slice(i,i+500)
+    const{error}=await sb.from('student_attendance').upsert(batch,{onConflict:'enrollment_id,date',ignoreDuplicates:false})
+    if(error){toast('Backfill error: '+error.message,'error');return}
+  }
+  toast('✓ '+days.length+' days marked absent','success')
+}
 async function loadPromotionShell(){$('pr_class').innerHTML='<option value="">Select class</option>'+ALL_CLASSES.filter(c=>c.is_active).map(c=>'<option value="'+c.class_id+'" data-name="'+esc(c.name)+'">'+esc(c.name)+'</option>').join('')}
 async function promoLoadSections(){const cid=$('pr_class')?.value,sel=$('pr_section');if(sel)sel.innerHTML='<option value="">All sections</option>';if(!cid||!SESS)return;const{data}=await sb.from('class_sections').select('*').eq('class_id',cid).eq('session_id',SESS.session_id).eq('is_active',true).order('name');if(sel)sel.innerHTML='<option value="">All sections</option>'+(data||[]).map(s=>'<option value="'+s.section_id+'">'+esc(s.name)+'</option>').join('');await loadStreamsFor(cid,'pr_stream')}
 async function loadPromotionStudents(){
