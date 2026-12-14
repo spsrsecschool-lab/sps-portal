@@ -16249,10 +16249,30 @@ async function qpBatchPreview(){
   setTimeout(()=>{window.print()},400)
 }
 
-function _qpRenderOnePaper(c){
+function _qpRenderOnePaper(c,_biPass){
   const ct=c.content
   if(!ct)return ''
   const lang=c.language||'english'
+  if(lang==='bilingual'&&!_biPass){
+    const engPaper=_qpRenderOnePaper({...c,language:'english'},true)
+    const hCt=JSON.parse(JSON.stringify(ct))
+    if(hCt.general_instructions_alt)hCt.general_instructions=hCt.general_instructions_alt
+    ;(hCt.sections||[]).forEach(s=>{if(s.title_alt)s.title=s.title_alt})
+    ;(hCt.questions||[]).forEach(q=>{
+      if(q.heading_alt)q.heading=q.heading_alt
+      if(q.text_alt)q.text=q.text_alt
+      ;(q.subparts||[]).forEach(sp=>{
+        if(sp.text_alt)sp.text=sp.text_alt
+        ;(sp.options||[]).forEach(o=>{if(o.text_alt)o.text=o.text_alt})
+        ;(sp.children||[]).forEach(kid=>{
+          if(kid.text_alt)kid.text=kid.text_alt
+          ;(kid.options||[]).forEach(o=>{if(o.text_alt)o.text=o.text_alt})
+        })
+      })
+    })
+    const hinPaper=_qpRenderOnePaper({...c,language:'hindi',content:hCt},true)
+    return engPaper+'<div style="page-break-before:always;border-top:3px dashed #888;margin:40px 0 20px;padding-top:8px;text-align:center;font-weight:bold;color:#555;font-size:13pt">— हिंदी प्रश्नपत्र —</div>'+hinPaper
+  }
   const isBi=lang==='bilingual'
   const className=(ALL_CLASSES.find(x=>x.class_id===c.class_id)||{}).name||'?'
   const subjName=(ALL_SUBJECTS.find(x=>x.subject_id===c.subject_id)||{}).name||'?'

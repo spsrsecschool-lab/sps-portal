@@ -3888,58 +3888,26 @@ async function loadTeacherQPapers(){
   el.innerHTML=h
 }
 
-async function tqpPreview(paperId){
-  const paper=_tqpPapers.find(p=>p.paper_id===paperId)
-  if(!paper)return
-  _tqpCurrent=paper
-  await _tqpLoadKaTeX()
-  // Show sub-page
-  document.querySelectorAll('#page-qpapers .sub-page').forEach(sp=>sp.classList.remove('active'))
-  $('sub-qp-view').classList.add('active')
-  const isFinal=paper.status==='final'
-  const statusEl=$('tqpStatus')
-  statusEl.innerHTML='<span class="pill '+(isFinal?'pill-success':'pill-warn')+'">'+(isFinal?'Final':'Draft')+'</span>'
-  $('tqpFinalBtn').style.display=isFinal?'none':''
-
-  const ct=paper.content
-  if(!ct){$('tqpPreviewContent').innerHTML='<p>No content</p>';return}
-  const lang=paper.language||'english'
-  const isBi=lang==='bilingual'
+function _tqpBuildPaperHTML(paper,content,effLang){
+  const ll=TQP_LABELS[effLang]||TQP_LABELS.english
   const cn=paper.classes?.name||'Class'
   const sn=paper.subjects?.name||'Subject'
   const an=paper.assessments?.name||'EXAM'
-  const schoolName=ct.school_name||'SHIV PUBLIC SCHOOL'
-  const ll=TQP_LABELS[lang]||TQP_LABELS.english
-  const llH=isBi?TQP_LABELS.hindi:null
-  const timeStr=paper.time_minutes>=60?(paper.time_minutes/60)+' '+ll.hrUnit:(paper.time_minutes+' '+ll.minUnit)
+  const schoolName=content.school_name||'SHIV PUBLIC SCHOOL'
   const sessLabel=SESS?.session_id||''
-  function alt(t){return t?'<span class="qp-alt qp-math-render">'+_tqpFmt(t).replace(/\n/g,'<br>')+'</span>':''}
-
-  const previewEl=$('tqpPreviewContent')
-  previewEl.setAttribute('data-lang',lang)
-
+  const timeStr=paper.time_minutes>=60?(paper.time_minutes/60)+' '+ll.hrUnit:(paper.time_minutes+' '+ll.minUnit)
   let h=''
   h+='<div class="qp-preview-header">'
-  if(isBi){
-    h+='<div class="col-left">'+ll.classLabel+' / '+llH.classLabel+' – '+esc(cn).toUpperCase()+'<br>'+ll.subjectLabel+' / '+llH.subjectLabel+' – '+esc(sn).toUpperCase()+'</div>'
-    h+='<div class="col-center"><div class="school">'+esc(schoolName)+'</div><div class="assess">'+esc(an).toUpperCase()+(sessLabel?' ('+esc(sessLabel)+')':'')+'</div></div>'
-    h+='<div class="col-right">'+ll.mmLabel+' / '+llH.mmLabel+' '+paper.max_marks+'<br>'+ll.timeLabel+' / '+llH.timeLabel+'- '+timeStr+'</div>'
-  }else{
-    h+='<div class="col-left">'+ll.classLabel+' – '+esc(cn).toUpperCase()+'<br>'+ll.subjectLabel+' – '+esc(sn).toUpperCase()+'</div>'
-    h+='<div class="col-center"><div class="school">'+esc(schoolName)+'</div><div class="assess">'+esc(an).toUpperCase()+(sessLabel?' ('+esc(sessLabel)+')':'')+'</div></div>'
-    h+='<div class="col-right">'+ll.mmLabel+' '+paper.max_marks+'<br>'+ll.timeLabel+'- '+timeStr+'</div>'
-  }
+  h+='<div class="col-left">'+ll.classLabel+' – '+esc(cn).toUpperCase()+'<br>'+ll.subjectLabel+' – '+esc(sn).toUpperCase()+'</div>'
+  h+='<div class="col-center"><div class="school">'+esc(schoolName)+'</div><div class="assess">'+esc(an).toUpperCase()+(sessLabel?' ('+esc(sessLabel)+')':'')+'</div></div>'
+  h+='<div class="col-right">'+ll.mmLabel+' '+paper.max_marks+'<br>'+ll.timeLabel+'- '+timeStr+'</div>'
   h+='</div>'
-  if(ct.general_instructions){
-    h+='<div class="qp-general-instructions">'+esc(ct.general_instructions)
-    if(isBi&&ct.general_instructions_alt) h+='<br>'+esc(ct.general_instructions_alt)
-    h+='</div>'
+  if(content.general_instructions){
+    h+='<div class="qp-general-instructions">'+esc(content.general_instructions)+'</div>'
   }
-
-  const sections=(ct.sections||[]).sort((a,b)=>(a.sort_order||0)-(b.sort_order||0))
-  const questions=(ct.questions||[]).sort((a,b)=>(a.sort_order||0)-(b.sort_order||0))
+  const sections=(content.sections||[]).sort((a,b)=>(a.sort_order||0)-(b.sort_order||0))
+  const questions=(content.questions||[]).sort((a,b)=>(a.sort_order||0)-(b.sort_order||0))
   let qNum=0
-
   function renderQ(q){
     qNum++
     const sps=q.subparts||[]
@@ -3963,18 +3931,11 @@ async function tqpPreview(paperId){
     qh+='<div class="qp-q-head"><span class="qnum"><b>'+ll.qPrefix+qNum+'.</b>&nbsp;</span><span class="qtxt">'+(q.heading?'<b>'+_tqpFmt(q.heading)+'</b>':'')+(q.text&&!hasHT?'<span class="qp-math-render" style="font-weight:normal">'+_tqpFmt(q.text).replace(/\n/g,'<br>')+'</span>':'')+'</span>'
     if(marksStr)qh+='<span class="qmarks"><b>'+marksStr+'</b></span>'
     qh+='</div>'
-    if(isBi){
-      if(q.heading_alt) qh+='<div style="margin:0 0 1px 28px"><b class="qp-alt qp-math-render">'+_tqpFmt(q.heading_alt)+'</b></div>'
-      if(q.text_alt&&!hasHT) qh+='<div style="margin:0 0 2px 28px">'+alt(q.text_alt)+'</div>'
-    }
     if(hasHT){
       qh+='<div class="qp-q-body"><span class="qp-math-render">'+_tqpFmt(q.text).replace(/\n/g,'<br>')+'</span></div>'
-      if(isBi&&q.text_alt) qh+='<div class="qp-q-body">'+alt(q.text_alt)+'</div>'
     }
     if(q.attempt_any&&sps.length){
-      let note='Attempt any '+q.attempt_any+' out of '+sps.length+'.'
-      if(isBi) note+=' / कोई '+q.attempt_any+' प्रश्न हल कीजिए (कुल '+sps.length+' में से)'
-      else if(lang==='hindi'||lang==='sanskrit') note='कोई '+q.attempt_any+' प्रश्न हल कीजिए (कुल '+sps.length+' में से)'
+      let note=effLang==='hindi'||effLang==='sanskrit'?'कोई '+q.attempt_any+' प्रश्न हल कीजिए (कुल '+sps.length+' में से)':'Attempt any '+q.attempt_any+' out of '+sps.length+'.'
       qh+='<div class="qp-attempt-note">'+note+'</div>'
     }
     if(q.image_url){const qSz=q.image_size||100;qh+='<img src="'+esc(R2.url(q.image_url))+'" class="qp-img-preview" style="margin-left:28px'+(qSz!==100?';max-width:'+(qSz*3)+'px;max-height:none':'')+'">'}
@@ -3986,7 +3947,7 @@ async function tqpPreview(paperId){
     if(!isMatch){
       const hasNested=sps.some(sp=>(sp.children||[]).length>0)
       const hasMCQ=sps.some(sp=>(sp.type||q.type)==='mcq')
-      const canInline=!isBi&&!hasNested&&!hasMCQ&&q.type!=='mcq'&&isEqual&&sps.length>1&&sps.every(sp=>!sp.image_url&&(sp.text||'').length<40&&!(sp.text||'').includes('\n'))
+      const canInline=!hasNested&&!hasMCQ&&q.type!=='mcq'&&isEqual&&sps.length>1&&sps.every(sp=>!sp.image_url&&(sp.text||'').length<40&&!(sp.text||'').includes('\n'))
       if(canInline){
         const inlineCols=sps.length<=3?'style="grid-template-columns:repeat('+sps.length+',1fr)"':''
         qh+='<div class="qp-sp-inline" '+inlineCols+'>'
@@ -3998,7 +3959,6 @@ async function tqpPreview(paperId){
           let spMarks=''
           if(!isEqual&&sp.marks)spMarks='<b>['+(sp.marks)+']</b>'
           qh+='<div class="qp-sp"><div class="qp-sp-head"><span class="sp-label">'+spLabel+'</span><span style="flex:1;min-width:0"><span class="qp-math-render">'+_tqpFmt(sp.text||'').replace(/\n/g,'<br>')+'</span>'
-          if(isBi&&sp.text_alt) qh+='<br>'+alt(sp.text_alt)
           qh+='</span>'
           if(spMarks)qh+='<span class="sp-marks">'+spMarks+'</span>'
           qh+='</div>'
@@ -4008,12 +3968,10 @@ async function tqpPreview(paperId){
             const oLabels=ll.optLabels
             const filled=sp.options.map((o,oi)=>({o,oi})).filter(({o})=>(o.text||'').trim())
             if(filled.length){
-              const short=!isBi&&filled.every(({o})=>(o.text||'').length<30)
+              const short=filled.every(({o})=>(o.text||'').length<30)
               if(short) qh+='<div class="qp-opt-inline">'+filled.map(({o,oi})=>'<span>'+(oLabels[oi]||o.label)+' <span class="qp-math-render">'+_tqpFmt(o.text)+'</span></span>').join('')+'</div>'
               else filled.forEach(({o,oi})=>{
-                qh+='<div class="qp-opt">'+(oLabels[oi]||o.label)+' <span class="qp-math-render">'+_tqpFmt(o.text)+'</span>'
-                if(isBi&&o.text_alt) qh+='<br><span class="qp-alt qp-math-render" style="margin-left:20px">'+_tqpFmt(o.text_alt)+'</span>'
-                qh+='</div>'
+                qh+='<div class="qp-opt">'+(oLabels[oi]||o.label)+' <span class="qp-math-render">'+_tqpFmt(o.text)+'</span></div>'
               })
             }
           }
@@ -4021,18 +3979,15 @@ async function tqpPreview(paperId){
           kids.forEach((kid,ki)=>{
             const kidLabel=ll.optLabels[ki]||(String.fromCharCode(97+ki)+')')
             qh+='<div class="qp-nested"><div class="qp-nested-head"><span>'+kidLabel+' <span class="qp-math-render">'+_tqpFmt(kid.text||'').replace(/\n/g,'<br>')+'</span>'
-            if(isBi&&kid.text_alt) qh+='<br>'+alt(kid.text_alt)
             qh+='</span></div>'
             if(spType==='mcq'&&kid.options&&kid.options.length){
               const oLabels2=ll.optLabels
               const filled2=kid.options.map((o,oi)=>({o,oi})).filter(({o})=>(o.text||'').trim())
               if(filled2.length){
-                const short2=!isBi&&filled2.every(({o})=>(o.text||'').length<30)
+                const short2=filled2.every(({o})=>(o.text||'').length<30)
                 if(short2) qh+='<div class="qp-nested-opt-inline">'+filled2.map(({o,oi})=>'<span>'+(oLabels2[oi]||o.label)+' <span class="qp-math-render">'+_tqpFmt(o.text)+'</span></span>').join('')+'</div>'
                 else filled2.forEach(({o,oi})=>{
-                  qh+='<div class="qp-nested-opt">'+(oLabels2[oi]||o.label)+' <span class="qp-math-render">'+_tqpFmt(o.text)+'</span>'
-                  if(isBi&&o.text_alt) qh+='<br><span class="qp-alt qp-math-render" style="margin-left:20px">'+_tqpFmt(o.text_alt)+'</span>'
-                  qh+='</div>'
+                  qh+='<div class="qp-nested-opt">'+(oLabels2[oi]||o.label)+' <span class="qp-math-render">'+_tqpFmt(o.text)+'</span></div>'
                 })
               }
             }
@@ -4045,24 +4000,67 @@ async function tqpPreview(paperId){
     qh+='</div>'
     return qh
   }
-
   if(sections.length){
     const unsectioned=questions.filter(q=>!q.section_id)
     unsectioned.forEach(q=>{h+=renderQ(q)})
     sections.forEach(sec=>{
-      h+='<div class="qp-section-title">'+esc(sec.title||'')
-      if(isBi&&sec.title_alt) h+='<br>'+esc(sec.title_alt)
-      h+='</div>'
+      h+='<div class="qp-section-title">'+esc(sec.title||'')+'</div>'
       if(sec.attempt_any){
         const secQCount=questions.filter(q=>q.section_id===sec.id).length
-        let note=lang==='hindi'||lang==='sanskrit'?'इस खण्ड में से कोई '+sec.attempt_any+' प्रश्न हल कीजिए (कुल '+secQCount+' में से)':'Attempt any '+sec.attempt_any+' out of '+secQCount+' questions from this section.'
-        if(isBi) note+=' / इस खण्ड में से कोई '+sec.attempt_any+' प्रश्न हल कीजिए (कुल '+secQCount+' में से)'
+        let note=effLang==='hindi'||effLang==='sanskrit'?'इस खण्ड में से कोई '+sec.attempt_any+' प्रश्न हल कीजिए (कुल '+secQCount+' में से)':'Attempt any '+sec.attempt_any+' out of '+secQCount+' questions from this section.'
         h+='<div class="qp-attempt-note" style="text-align:center;margin:0 0 8px">'+note+'</div>'
       }
       questions.filter(q=>q.section_id===sec.id).forEach(q=>{h+=renderQ(q)})
     })
   }else{
     questions.forEach(q=>{h+=renderQ(q)})
+  }
+  return h
+}
+function _tqpSwapAltFields(ct){
+  const hCt=JSON.parse(JSON.stringify(ct))
+  if(hCt.general_instructions_alt)hCt.general_instructions=hCt.general_instructions_alt
+  ;(hCt.sections||[]).forEach(s=>{if(s.title_alt)s.title=s.title_alt})
+  ;(hCt.questions||[]).forEach(q=>{
+    if(q.heading_alt)q.heading=q.heading_alt
+    if(q.text_alt)q.text=q.text_alt
+    ;(q.subparts||[]).forEach(sp=>{
+      if(sp.text_alt)sp.text=sp.text_alt
+      ;(sp.options||[]).forEach(o=>{if(o.text_alt)o.text=o.text_alt})
+      ;(sp.children||[]).forEach(kid=>{
+        if(kid.text_alt)kid.text=kid.text_alt
+        ;(kid.options||[]).forEach(o=>{if(o.text_alt)o.text=o.text_alt})
+      })
+    })
+  })
+  return hCt
+}
+
+async function tqpPreview(paperId){
+  const paper=_tqpPapers.find(p=>p.paper_id===paperId)
+  if(!paper)return
+  _tqpCurrent=paper
+  await _tqpLoadKaTeX()
+  document.querySelectorAll('#page-qpapers .sub-page').forEach(sp=>sp.classList.remove('active'))
+  $('sub-qp-view').classList.add('active')
+  const isFinal=paper.status==='final'
+  const statusEl=$('tqpStatus')
+  statusEl.innerHTML='<span class="pill '+(isFinal?'pill-success':'pill-warn')+'">'+(isFinal?'Final':'Draft')+'</span>'
+  $('tqpFinalBtn').style.display=isFinal?'none':''
+
+  const ct=paper.content
+  if(!ct){$('tqpPreviewContent').innerHTML='<p>No content</p>';return}
+  const lang=paper.language||'english'
+  const previewEl=$('tqpPreviewContent')
+  previewEl.setAttribute('data-lang',lang)
+
+  let h=''
+  if(lang==='bilingual'){
+    h+=_tqpBuildPaperHTML(paper,ct,'english')
+    h+='<div style="page-break-before:always;border-top:3px dashed #888;margin:40px 0 20px;padding-top:8px;text-align:center;font-weight:bold;color:#555;font-size:13pt">— हिंदी प्रश्नपत्र —</div>'
+    h+=_tqpBuildPaperHTML(paper,_tqpSwapAltFields(ct),'hindi')
+  }else{
+    h+=_tqpBuildPaperHTML(paper,ct,lang)
   }
 
   previewEl.innerHTML=h
