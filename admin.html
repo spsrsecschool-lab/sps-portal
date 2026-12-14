@@ -15658,6 +15658,8 @@ function qpParseText(text){
   const sections=[],questions=[]
   let curSec=null,curQ=null,curSp=null,secOrder=0
   const meta={language:null,max_marks:null,time:null}
+  let _lastTarget=null // tracks what last line set for >> alt lines: 'heading','text','sptext','option','secTitle','genInstr'
+  let _lastOptIdx=-1 // which option index last set
 
   // Hindi number words → digits for attempt-any
   const _hindiNum=w=>{const m={'एक':1,'दो':2,'तीन':3,'चार':4,'पाँच':5,'पांच':5,'छह':6,'छ:':6,'सात':7,'आठ':8,'नौ':9,'दस':10};return m[w]||parseInt(w)||0}
@@ -15676,19 +15678,37 @@ function qpParseText(text){
       if(timeM){meta.time=timeM[1].trim();continue}
     }
 
+    // Bilingual alt line: >> Hindi text
+    if(/^>>\s*/.test(line)&&meta.language==='bilingual'){
+      const altText=line.replace(/^>>\s*/,'').trim()
+      if(!altText){continue}
+      if(_lastTarget==='secTitle'&&curSec){curSec.title_alt=altText}
+      else if(_lastTarget==='heading'&&curQ){curQ.heading_alt=altText}
+      else if(_lastTarget==='text'&&curQ){
+        if(curQ.text_alt)curQ.text_alt+='\n'+altText;else curQ.text_alt=altText
+      }
+      else if(_lastTarget==='sptext'&&curSp){
+        if(curSp.text_alt)curSp.text_alt+='\n'+altText;else curSp.text_alt=altText
+      }
+      else if(_lastTarget==='option'&&curSp&&_lastOptIdx>=0&&curSp.options[_lastOptIdx]){
+        curSp.options[_lastOptIdx].text_alt=altText
+      }
+      continue
+    }
+
     // SECTION header: SECTION X / खण्ड / खंड / standalone Hindi section words
     const secM=line.match(/^(?:SECTION|खण्ड|खंड)\s+(.+)$/i)
     if(secM){
       secOrder++
       curSec={id:_qpId(),title:line.toUpperCase(),sort_order:secOrder,attempt_any:null}
-      sections.push(curSec);curQ=null;curSp=null
+      sections.push(curSec);curQ=null;curSp=null;_lastTarget='secTitle'
       continue
     }
     // Standalone Hindi section headers
     if(/^(व्याकरण|grammar|पठन|लेखन|साहित्य|अपठित\s*गद्यांश|comprehension|reading|writing|literature)$/i.test(line)){
       secOrder++
       curSec={id:_qpId(),title:line,sort_order:secOrder,attempt_any:null}
-      sections.push(curSec);curQ=null;curSp=null
+      sections.push(curSec);curQ=null;curSp=null;_lastTarget='secTitle'
       continue
     }
 
@@ -15774,6 +15794,7 @@ function qpParseText(text){
       }
       if(type==='match')curQ.match_pairs=[]
       questions.push(curQ);curSp=null
+      _lastTarget=heading?'heading':'text';_lastOptIdx=-1
       continue
     }
 
@@ -15800,9 +15821,9 @@ function qpParseText(text){
         let matched=false
         optParts.forEach(part=>{
           const m=part.trim().match(/^\([ivxlcdma-d\dक-घ]+\)\s*(.+)$/i)
-          if(m){curSp.options.push({text:m[1].trim()});matched=true}
+          if(m){curSp.options.push({text:m[1].trim()});matched=true;_lastOptIdx=curSp.options.length-1}
         })
-        if(matched)continue
+        if(matched){_lastTarget='option';continue}
       }
     }
 
@@ -15812,9 +15833,9 @@ function qpParseText(text){
       let matched=false
       optParts.forEach(part=>{
         const m=part.trim().match(/^\(?[a-dक-घ]\)\s*(.+)$/i)
-        if(m){curSp.options.push({text:m[1].trim()});matched=true}
+        if(m){curSp.options.push({text:m[1].trim()});matched=true;_lastOptIdx=curSp.options.length-1}
       })
-      if(matched)continue
+      if(matched){_lastTarget='option';continue}
     }
 
     // Subpart: (i), (ii), (iii) or (1), (2) — roman or numeric
@@ -15832,7 +15853,7 @@ function qpParseText(text){
             const sm=part.trim().match(/^\((\d+)\)\s*(.*)$/)
             if(sm&&sm[2].trim()){
               curSp={id:_qpId(),text:sm[2].trim(),marks:0,image_url:null,options:[],children:[]}
-              curQ.subparts.push(curSp)
+              curQ.subparts.push(curSp);_lastTarget='sptext';_lastOptIdx=-1
             }
           })
           continue
@@ -15845,7 +15866,7 @@ function qpParseText(text){
           curQ.marks_mode='individual'
         }
         curSp={id:_qpId(),text:spText,marks:spMarks,image_url:null,options:[],children:[]}
-        curQ.subparts.push(curSp)
+        curQ.subparts.push(curSp);_lastTarget='sptext';_lastOptIdx=-1
         continue
       }
     }
@@ -15854,9 +15875,11 @@ function qpParseText(text){
     if(curSp){
       if(curSp.text)curSp.text+='\n'+line
       else curSp.text=line
+      _lastTarget='sptext'
     }else if(curQ){
       if(curQ.text)curQ.text+='\n'+line
       else curQ.text=line
+      _lastTarget='text'
     }
   }
 
@@ -15917,7 +15940,7 @@ function qpOpenPasteModal(){
       +'<button onclick="qpClosePasteModal()" style="background:none;border:none;font-size:20px;cursor:pointer;color:var(--ink-soft,#666);padding:0 4px">&times;</button>'
       +'</div>'
       +'<div style="padding:16px 20px;overflow-y:auto;flex:1">'
-      +'<p style="font-size:12px;color:var(--ink-soft,#666);margin:0 0 10px">Paste AI-generated or formatted text below. Supports sections (SECTION A / व्याकरण), questions (1. or Q1.), subparts (i)/(1), MCQ options (a)-(d) or inline (i)/(ii), marks [5] or (5) or 1&times;5=5, match pairs (text | text), and attempt-any (English &amp; Hindi).</p>'
+      +'<p style="font-size:12px;color:var(--ink-soft,#666);margin:0 0 10px">Paste AI-generated or formatted text below. Supports sections (SECTION A / व्याकरण), questions (1. or Q1.), subparts (i)/(1), MCQ options (a)-(d) or inline (i)/(ii), marks [5] or (5) or 1&times;5=5, match pairs (text | text), attempt-any (English &amp; Hindi), and bilingual (&gt;&gt; Hindi alt text on next line).</p>'
       +'<textarea id="qpPasteText" style="width:100%;min-height:300px;font-size:12.5px;font-family:var(--mono,monospace);padding:12px;border:1.5px solid var(--line,#d1d5db);border-radius:8px;resize:vertical;background:var(--lav-50,#f8f8ff)" placeholder="SECTION A\n\nQ1. Choose the correct option: [1×5=5]\n(i) The capital of India is:\n(a) Mumbai (b) Delhi (c) Chennai (d) Kolkata\n..."></textarea>'
       +'<div id="qpPasteError" style="color:var(--red,#ef4444);font-size:12px;margin-top:6px;display:none"></div>'
       +'</div>'
