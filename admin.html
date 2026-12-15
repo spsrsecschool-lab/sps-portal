@@ -2487,8 +2487,9 @@ tbody tr:hover td{background:var(--lav-50)}
       <div class="sub-page" id="sub-ec-datesheet">
         <button class="back-btn" onclick="ecBackToMenu()"><svg viewBox="0 0 24 24" stroke-width="2"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>Back</button>
         <div class="page-head"><div><h2>Datesheet</h2><p>Set exam dates and subjects for each class</p></div></div>
-        <div style="margin-bottom:12px">
+        <div style="margin-bottom:12px;display:flex;gap:8px;align-items:center">
           <button class="btn btn-soft btn-sm" onclick="ecAddDateRow()">+ Add Date</button>
+          <button class="btn btn-sm" style="background:var(--bg-faint);color:var(--ink-faint);border:1px solid var(--line)" onclick="ecUndoDatesheet()" id="ecDsUndo" title="Revert to last saved state">Undo Changes</button>
         </div>
         <div id="ecDsBody"></div>
       </div>
@@ -16796,7 +16797,7 @@ function ecPrintAttendance(){
 }
 
 // — Datesheet —
-let _ecDsSchedule=[],_ecDsId=null,_ecDsSubjects={}
+let _ecDsSchedule=[],_ecDsId=null,_ecDsSubjects={},_ecDsSnapshot=null
 async function ecLoadDatesheet(){
   const assessId=$('ecAssess').value
   const el=$('ecDsBody')
@@ -16816,6 +16817,7 @@ async function ecLoadDatesheet(){
     _ecDsSubjects[cid].add(sn)
   })
   Object.keys(_ecDsSubjects).forEach(cid=>{_ecDsSubjects[cid]=[..._ecDsSubjects[cid]].sort()})
+  _ecDsSnapshot=JSON.stringify(_ecDsSchedule)
   ecRenderDatesheet()
 }
 function ecRenderDatesheet(){
@@ -16867,9 +16869,19 @@ function ecAddDateRow(){
   ecRenderDatesheet()
 }
 function ecRemoveDateRow(ri){
-  _ecDsSchedule.splice(ri,1)
-  ecRenderDatesheet()
-  ecSaveDatesheet()
+  const row=_ecDsSchedule[ri]
+  const hasData=row&&(row.date||Object.values(row.entries||{}).some(v=>v&&v.trim()))
+  if(hasData){
+    confirmAct('Remove Date Row','Remove this date row'+(row.date?' ('+row.date+')':'')+'? This will delete all subject assignments for this date.',()=>{
+      _ecDsSchedule.splice(ri,1);ecRenderDatesheet();ecSaveDatesheet()
+    })
+  }else{_ecDsSchedule.splice(ri,1);ecRenderDatesheet();ecSaveDatesheet()}
+}
+function ecUndoDatesheet(){
+  if(!_ecDsSnapshot){toast('Nothing to undo','info');return}
+  confirmAct('Undo Changes','Revert the datesheet to its last saved state? All unsaved changes will be lost.',()=>{
+    _ecDsSchedule=JSON.parse(_ecDsSnapshot);ecRenderDatesheet();ecSaveDatesheet()
+  })
 }
 function ecDsDateChange(ri,input){
   _ecDsSchedule[ri].date=input.value
@@ -16915,6 +16927,7 @@ function ecSaveDatesheet(){
       const{data}=await sb.from('exam_datesheets').insert({assessment_id:assessId,schedule:_ecDsSchedule}).select().single()
       if(data)_ecDsId=data.datesheet_id
     }
+    _ecDsSnapshot=JSON.stringify(_ecDsSchedule)
   },600)
 }
 
