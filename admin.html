@@ -15930,31 +15930,46 @@ function qpParseText(text){
 
 function qpOpenPasteModal(){
   let modal=document.getElementById('qpPasteModal')
-  if(!modal){
-    modal=document.createElement('div')
-    modal.id='qpPasteModal'
-    modal.style.cssText='position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px'
-    modal.innerHTML='<div style="background:var(--bg,#fff);border-radius:12px;width:100%;max-width:700px;max-height:90vh;display:flex;flex-direction:column;box-shadow:0 8px 32px rgba(0,0,0,.2)">'
-      +'<div style="padding:16px 20px;border-bottom:1px solid var(--line,#e5e7eb);display:flex;align-items:center;justify-content:space-between">'
-      +'<h3 style="margin:0;font-size:15px;font-weight:700">Paste Question Paper</h3>'
-      +'<button onclick="qpClosePasteModal()" style="background:none;border:none;font-size:20px;cursor:pointer;color:var(--ink-soft,#666);padding:0 4px">&times;</button>'
-      +'</div>'
-      +'<div style="padding:16px 20px;overflow-y:auto;flex:1">'
-      +'<p style="font-size:12px;color:var(--ink-soft,#666);margin:0 0 10px">Paste AI-generated or formatted text below. Supports sections (SECTION A / व्याकरण), questions (1. or Q1.), subparts (i)/(1), MCQ options (a)-(d) or inline (i)/(ii), marks [5] or (5) or 1&times;5=5, match pairs (text | text), attempt-any (English &amp; Hindi), and bilingual (&gt;&gt; Hindi alt text on next line).</p>'
-      +'<textarea id="qpPasteText" style="width:100%;min-height:300px;font-size:12.5px;font-family:var(--mono,monospace);padding:12px;border:1.5px solid var(--line,#d1d5db);border-radius:8px;resize:vertical;background:var(--lav-50,#f8f8ff)" placeholder="SECTION A\n\nQ1. Choose the correct option: [1×5=5]\n(i) The capital of India is:\n(a) Mumbai (b) Delhi (c) Chennai (d) Kolkata\n..."></textarea>'
-      +'<div id="qpPasteError" style="color:var(--red,#ef4444);font-size:12px;margin-top:6px;display:none"></div>'
-      +'</div>'
-      +'<div style="padding:12px 20px;border-top:1px solid var(--line,#e5e7eb);display:flex;gap:8px;justify-content:flex-end">'
-      +'<button class="btn btn-soft" onclick="qpClosePasteModal()">Cancel</button>'
-      +'<button class="btn btn-dark" onclick="qpDoPaste()">Parse &amp; Load</button>'
-      +'</div>'
-      +'</div>'
-    document.body.appendChild(modal)
-  }
+  if(modal)modal.remove()
+  const isBi=(_qpCurrent?.language==='bilingual')
+  modal=document.createElement('div')
+  modal.id='qpPasteModal'
+  modal.style.cssText='position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px'
+  const taStyle='width:100%;min-height:220px;font-size:12.5px;font-family:var(--mono,monospace);padding:12px;border:1.5px solid var(--line,#d1d5db);border-radius:8px;resize:vertical;background:var(--lav-50,#f8f8ff)'
+  modal.innerHTML='<div style="background:var(--bg,#fff);border-radius:12px;width:100%;max-width:720px;max-height:92vh;display:flex;flex-direction:column;box-shadow:0 8px 32px rgba(0,0,0,.2)">'
+    +'<div style="padding:16px 20px;border-bottom:1px solid var(--line,#e5e7eb);display:flex;align-items:center;justify-content:space-between">'
+    +'<h3 style="margin:0;font-size:15px;font-weight:700">Paste Question Paper</h3>'
+    +'<button onclick="qpClosePasteModal()" style="background:none;border:none;font-size:20px;cursor:pointer;color:var(--ink-soft,#666);padding:0 4px">&times;</button>'
+    +'</div>'
+    +'<div style="padding:16px 20px;overflow-y:auto;flex:1">'
+    +'<p style="font-size:12px;color:var(--ink-soft,#666);margin:0 0 8px">Paste formatted text. Supports sections, questions (Q1. or 1.), subparts (i)/(ii), MCQ options (a)-(d), marks [5] or 1&times;5=5, match pairs, attempt-any.</p>'
+    +'<label style="display:flex;align-items:center;gap:6px;margin:0 0 12px;cursor:pointer;font-size:13px;font-weight:600;color:var(--indigo,#4f46e5)"><input type="checkbox" id="qpPasteBi" onchange="qpTogglePasteBi()" '+(isBi?'checked':'')+' style="accent-color:var(--indigo,#4f46e5)"> Bilingual — paste English &amp; Hindi separately</label>'
+    +'<div id="qpPasteSingle" style="'+(isBi?'display:none':'')+'">'
+    +'<textarea id="qpPasteText" style="'+taStyle+';min-height:300px" placeholder="SECTION A\n\nQ1. Choose the correct option: [1×5=5]\n(i) The capital of India is:\n(a) Mumbai (b) Delhi (c) Chennai (d) Kolkata\n..."></textarea>'
+    +'</div>'
+    +'<div id="qpPasteDual" style="'+(isBi?'':'display:none')+'">'
+    +'<div style="margin-bottom:12px"><div style="font-weight:600;font-size:12px;margin-bottom:4px;color:var(--blue,#2563eb)">English Paper</div>'
+    +'<textarea id="qpPasteTextEn" style="'+taStyle+'" placeholder="Language: English\nMaximum Marks: 60\n\nSECTION A - Partnership Firms\n\n1. [MCQ] Objective Questions [10×1=10]\n(i) To which account is goodwill credited?\n(a) Capital accounts\n..."></textarea></div>'
+    +'<div><div style="font-weight:600;font-size:12px;margin-bottom:4px;color:var(--orange,#ea580c)">हिंदी प्रश्नपत्र (Hindi Paper)</div>'
+    +'<textarea id="qpPasteTextHi" style="'+taStyle+';background:#fff7ed" placeholder="Language: Hindi\nMaximum Marks: 60\n\nSECTION अ - साझेदारी फर्मों के लिए लेखांकन\n\n1. [MCQ] वस्तुनिष्ठ प्रश्न [10×1=10]\n(i) साख की राशि किस खाते में जमा की जाती है?\n(a) सभी साझेदारों के पूँजी खाते\n..."></textarea></div>'
+    +'</div>'
+    +'<div id="qpPasteError" style="color:var(--red,#ef4444);font-size:12px;margin-top:6px;display:none"></div>'
+    +'</div>'
+    +'<div style="padding:12px 20px;border-top:1px solid var(--line,#e5e7eb);display:flex;gap:8px;justify-content:flex-end">'
+    +'<button class="btn btn-soft" onclick="qpClosePasteModal()">Cancel</button>'
+    +'<button class="btn btn-dark" onclick="qpDoPaste()">Parse &amp; Load</button>'
+    +'</div>'
+    +'</div>'
+  document.body.appendChild(modal)
   modal.style.display='flex'
-  const ta=document.getElementById('qpPasteText')
-  if(ta){ta.value='';ta.focus()}
+  if(isBi){const t=document.getElementById('qpPasteTextEn');if(t)t.focus()}
+  else{const t=document.getElementById('qpPasteText');if(t)t.focus()}
   document.getElementById('qpPasteError').style.display='none'
+}
+function qpTogglePasteBi(){
+  const on=document.getElementById('qpPasteBi').checked
+  document.getElementById('qpPasteSingle').style.display=on?'none':''
+  document.getElementById('qpPasteDual').style.display=on?'':'none'
 }
 
 function qpClosePasteModal(){
@@ -15962,24 +15977,8 @@ function qpClosePasteModal(){
   if(modal)modal.style.display='none'
 }
 
-function qpDoPaste(){
-  const ta=document.getElementById('qpPasteText')
-  const errEl=document.getElementById('qpPasteError')
-  const text=(ta?.value||'').trim()
-  if(!text){errEl.textContent='Paste some text first.';errEl.style.display='block';return}
-
-  const result=qpParseText(text)
-  if(!result.questions.length){errEl.textContent='No questions found. Make sure lines start with Q1. or 1. etc.';errEl.style.display='block';return}
-
-  const ct=_qpCurrent.content
-  const hasExisting=ct.sections.length||ct.questions.length
-  if(hasExisting&&!confirm('This will replace existing sections and questions. Continue?'))return
-
-  ct.sections=result.sections
-  ct.questions=result.questions
-
-  // Apply metadata from parsed text
-  if(result.meta.language){
+function _qpApplyParseMeta(result){
+  if(result.meta.language&&result.meta.language!=='bilingual'){
     _qpCurrent.language=result.meta.language
     const langSel=document.getElementById('qp_lang')
     if(langSel)langSel.value=result.meta.language
@@ -15990,7 +15989,6 @@ function qpDoPaste(){
     if(mmInp)mmInp.value=result.meta.max_marks
   }
   if(result.meta.time){
-    // Parse time string: "2 Hours" → 120 minutes, "1.5 Hours" → 90, "90 Minutes" → 90
     let mins=0
     const hM=result.meta.time.match(/(\d+(?:\.\d+)?)\s*(?:hours?|hrs?|घंटे?|घण्टे?)/i)
     const mM=result.meta.time.match(/(\d+)\s*(?:minutes?|mins?|मिनट)/i)
@@ -16003,7 +16001,62 @@ function qpDoPaste(){
       if(timeInp)timeInp.value=mins
     }
   }
+}
+function qpDoPaste(){
+  const errEl=document.getElementById('qpPasteError')
+  const isBi=document.getElementById('qpPasteBi')?.checked
 
+  if(isBi){
+    const enText=(document.getElementById('qpPasteTextEn')?.value||'').trim()
+    const hiText=(document.getElementById('qpPasteTextHi')?.value||'').trim()
+    if(!enText){errEl.textContent='Paste the English paper text.';errEl.style.display='block';return}
+    if(!hiText){errEl.textContent='Paste the Hindi paper text.';errEl.style.display='block';return}
+    const enR=qpParseText(enText)
+    const hiR=qpParseText(hiText)
+    if(!enR.questions.length){errEl.textContent='No questions found in English text.';errEl.style.display='block';return}
+    if(!hiR.questions.length){errEl.textContent='No questions found in Hindi text.';errEl.style.display='block';return}
+    enR.questions.forEach((q,qi)=>{
+      const hq=hiR.questions[qi];if(!hq)return
+      if(hq.heading)q.heading_alt=hq.heading
+      if(hq.text)q.text_alt=hq.text
+      ;(q.subparts||[]).forEach((sp,si)=>{
+        const hsp=(hq.subparts||[])[si];if(!hsp)return
+        if(hsp.text)sp.text_alt=hsp.text
+        ;(sp.options||[]).forEach((o,oi)=>{const ho=(hsp.options||[])[oi];if(ho&&ho.text)o.text_alt=ho.text})
+        ;(sp.children||[]).forEach((kid,ki)=>{
+          const hk=(hsp.children||[])[ki];if(!hk)return
+          if(hk.text)kid.text_alt=hk.text
+          ;(kid.options||[]).forEach((o,oi)=>{const ho=(hk.options||[])[oi];if(ho&&ho.text)o.text_alt=ho.text})
+        })
+      })
+    })
+    enR.sections.forEach((sec,si)=>{const hs=hiR.sections[si];if(hs&&hs.title)sec.title_alt=hs.title})
+    const ct=_qpCurrent.content
+    if((ct.sections.length||ct.questions.length)&&!confirm('This will replace existing sections and questions. Continue?'))return
+    ct.sections=enR.sections
+    ct.questions=enR.questions
+    _qpApplyParseMeta(enR)
+    _qpCurrent.language='bilingual'
+    const langSel=document.getElementById('qp_lang')
+    if(langSel)langSel.value='bilingual'
+    _qpDirty=true
+    qpClosePasteModal()
+    renderQPBuilder()
+    qpUpdateMarks()
+    toast('Bilingual: '+enR.questions.length+' questions (English + Hindi)','success')
+    return
+  }
+
+  const ta=document.getElementById('qpPasteText')
+  const text=(ta?.value||'').trim()
+  if(!text){errEl.textContent='Paste some text first.';errEl.style.display='block';return}
+  const result=qpParseText(text)
+  if(!result.questions.length){errEl.textContent='No questions found. Make sure lines start with Q1. or 1. etc.';errEl.style.display='block';return}
+  const ct=_qpCurrent.content
+  if((ct.sections.length||ct.questions.length)&&!confirm('This will replace existing sections and questions. Continue?'))return
+  ct.sections=result.sections
+  ct.questions=result.questions
+  _qpApplyParseMeta(result)
   _qpDirty=true
   qpClosePasteModal()
   renderQPBuilder()
