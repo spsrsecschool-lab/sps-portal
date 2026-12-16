@@ -788,13 +788,21 @@ async function ensureFamily(code,phone){
 // PostgREST puts .in(...) values in the query string; a few hundred UUIDs blow
 // past the server's URL length limit and return HTTP 400. Chunking avoids that.
 async function selectInChunks(table, cols, col, ids, {order=null, chunkSize=120}={}){
-  // Fire all chunks in parallel (not one-at-a-time) so a large id list resolves
-  // in roughly one round-trip instead of many stacked sequentially.
   const chunks=[]; for(let i=0;i<ids.length;i+=chunkSize) chunks.push(ids.slice(i,i+chunkSize));
-  const results=await Promise.all(chunks.map(chunk=>{
-    let q=sb.from(table).select(cols).in(col,chunk).limit(10000);
-    if(order)q=q.order(order);
-    return q;
+  const results=await Promise.all(chunks.map(async chunk=>{
+    const all=[];
+    let from=0;
+    const ps=1000;
+    while(true){
+      let q=sb.from(table).select(cols).in(col,chunk).range(from,from+ps-1);
+      if(order)q=q.order(order);
+      const{data,error}=await q;
+      if(error) return {data:all,error};
+      if(data&&data.length) all.push(...data);
+      if(!data||data.length<ps) break;
+      from+=ps;
+    }
+    return {data:all,error:null};
   }));
   const out=[]; let firstErr=null;
   results.forEach(r=>{ if(r.error){firstErr=firstErr||r.error;console.error('[selectInChunks] '+table+' chunk failed:',r.error.message);} if(r.data&&r.data.length)out.push(...r.data); });
