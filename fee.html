@@ -1604,10 +1604,17 @@ function extraFeesFor(stu){
     const rowIds=f._feeClassIds||[];
     if(rowIds.length) return rowIds.includes(stu.class_id);
     return (f._classIds||[]).includes(stu.class_id);
-  }).map(f=>({
-    kind:'exam', id:f.exam_fee_id, name:f._assessmentName+(labelFromGroupFP(f.class_group)&&labelFromGroupFP(f.class_group)!=='Fee'?' — '+labelFromGroupFP(f.class_group):''),
-    amount:+f.amount||0, pay:examFeePays[f.exam_fee_id+'_'+stu.enrollment_id]||null
-  }));
+  }).map(f=>{
+    const lookupKey=f.exam_fee_id+'_'+stu.enrollment_id;
+    const pay=examFeePays[lookupKey]||null;
+    console.log('[fee-debug]',stu.name,f._assessmentName,'efid='+f.exam_fee_id,'eid='+stu.enrollment_id,'key='+lookupKey,'pay=',pay,'is_paid=',pay?.is_paid,'totalKeys='+Object.keys(examFeePays).length);
+    if(!pay){
+      const matchingKeys=Object.keys(examFeePays).filter(k=>k.includes(stu.enrollment_id));
+      if(matchingKeys.length)console.log('[fee-debug] keys with this enrollment:',matchingKeys);
+    }
+    return{kind:'exam', id:f.exam_fee_id, name:f._assessmentName+(labelFromGroupFP(f.class_group)&&labelFromGroupFP(f.class_group)!=='Fee'?' — '+labelFromGroupFP(f.class_group):''),
+    amount:+f.amount||0, pay};
+  });
   const misc=miscFees.filter(f=>f.class_id===stu.class_id && (!f.section_id||f.section_id===stu.section_id)).map(f=>({
     kind:'misc', id:f.misc_fee_id, name:f.name||'Misc Fee',
     amount:+f.amount||0, pay:miscFeePays[f.misc_fee_id+'_'+stu.enrollment_id]||null
