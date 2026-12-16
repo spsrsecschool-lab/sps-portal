@@ -16408,6 +16408,7 @@ async function printQP(){
     const fname=await _qpFileName(_qpCurrent)
     document.title=fname
   }
+  await _qpWaitImages($('qpPreviewContent'))
   setTimeout(()=>{window.print()},50)
 }
 
@@ -16448,10 +16449,20 @@ async function qpBatchPreview(){
   })
   $('qpBatchContent').innerHTML=h
   document.querySelectorAll('#qpBatchContent .qp-math-render').forEach(el=>renderQPMath(el))
-  setTimeout(()=>{document.querySelectorAll('#qpBatchContent .qp-batch-paper').forEach(p=>_qpAutoFitPages(p))},100)
+  await _qpWaitImages($('qpBatchContent'))
+  document.querySelectorAll('#qpBatchContent .qp-batch-paper').forEach(p=>_qpAutoFitPages(p))
   const assess=_qpAssessments.find(x=>x.assessment_id===_qpBatchAssessId)
   document.title=_qpSanitizeFileName((assess?.name||'Papers')+'_batch_'+selected.length+'_papers')
-  setTimeout(()=>{window.print()},500)
+  setTimeout(()=>{window.print()},200)
+}
+
+function _qpWaitImages(container){
+  const imgs=[...container.querySelectorAll('img')]
+  if(!imgs.length)return Promise.resolve()
+  return Promise.all(imgs.map(img=>{
+    if(img.complete&&img.naturalWidth>0)return Promise.resolve()
+    return new Promise(r=>{img.onload=r;img.onerror=r;setTimeout(r,5000)})
+  }))
 }
 
 async function qpSaveSinglePdf(paperId){
@@ -16461,10 +16472,11 @@ async function qpSaveSinglePdf(paperId){
   const html=_qpRenderOnePaper(paper)
   $('qpBatchContent').innerHTML=html
   document.querySelectorAll('#qpBatchContent .qp-math-render').forEach(el=>renderQPMath(el))
-  setTimeout(()=>{
-    document.querySelectorAll('#qpBatchContent .qp-batch-paper').forEach(p=>_qpAutoFitPages(p))
-    _qpFileName(paper).then(fname=>{document.title=fname;setTimeout(()=>{window.print()},100)})
-  },100)
+  await _qpWaitImages($('qpBatchContent'))
+  document.querySelectorAll('#qpBatchContent .qp-batch-paper').forEach(p=>_qpAutoFitPages(p))
+  const fname=await _qpFileName(paper)
+  document.title=fname
+  setTimeout(()=>{window.print()},100)
 }
 
 async function qpBatchDownloadZip(){
