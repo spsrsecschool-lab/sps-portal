@@ -2544,9 +2544,14 @@ tbody tr:hover td{background:var(--lav-50)}
             <button class="btn btn-dark btn-sm" style="margin-bottom:1px" onclick="ecGenerateAdmitCards()">Generate</button>
             <button class="btn btn-soft btn-sm" style="margin-bottom:1px" onclick="ecPrintAdmitCards()"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg> Print</button>
           </div>
+          <div class="form-row" style="margin-bottom:12px;align-items:flex-end">
+            <div class="fg" style="max-width:180px"><label>Fees paid till</label><select id="ecAdmitPaidTill" style="font-size:13px;padding:8px;border:1.5px solid var(--line);border-radius:var(--radius-sm)"><option value="">— No filter —</option><option value="April">April</option><option value="May">May</option><option value="June">June</option><option value="July">July</option><option value="Aug">August</option><option value="Sep">September</option><option value="Oct">October</option><option value="Nov">November</option><option value="Dec">December</option><option value="Jan">January</option><option value="Feb">February</option><option value="Mar">March</option></select></div>
+            <div class="fg" style="max-width:200px"><label>Max previous balance</label><input id="ecAdmitMaxPrevBal" type="number" min="0" placeholder="e.g. 10000" style="font-size:13px;padding:8px;border:1.5px solid var(--line);border-radius:var(--radius-sm)"></div>
+          </div>
           <div class="form-row" style="margin-bottom:12px"><div class="fg" style="max-width:150px"><label>Exam Time From</label><input id="ecAdmitTimeFrom" type="time" style="font-size:13px;padding:8px;border:1.5px solid var(--line);border-radius:var(--radius-sm)" onchange="ecSaveAdmitSettings()"></div><div class="fg" style="max-width:150px"><label>Exam Time To</label><input id="ecAdmitTimeTo" type="time" style="font-size:13px;padding:8px;border:1.5px solid var(--line);border-radius:var(--radius-sm)" onchange="ecSaveAdmitSettings()"></div></div>
           <div class="fg" style="max-width:100%;margin-bottom:12px"><label>Instructions (printed on admit card back)</label><textarea id="ecAdmitInstructions" rows="4" style="width:100%;font-size:13px;padding:8px;border:1.5px solid var(--line);border-radius:var(--radius-sm);resize:vertical" placeholder="Enter instructions for students..." onchange="ecSaveAdmitSettings()"></textarea></div>
         </div>
+        <div id="ecAdmitStudentPanel" style="display:none"></div>
         <div id="ecAdmitBody"></div>
       </div>
     </div>
@@ -17155,6 +17160,10 @@ function ecSaveDatesheet(){
 
 // — Admit Cards —
 let _ecAdmitSections={}
+let _ecAdmitGenerated={} // assessId_classId -> Set of enrollment_ids that have been printed
+const AC_MONTHS=['April','May','June','July','Aug','Sep','Oct','Nov','Dec','Jan','Feb','Mar']
+let _ecAdmitLastStudents=[] // last generated student list with card data
+let _ecAdmitLastCards=[] // last generated card objects
 function ecPopulateAdmitClasses(){
   const sel=$('ecAdmitClass')
   sel.innerHTML='<option value="">— Select Class —</option>'+(ALL_CLASSES||[]).filter(c=>c.is_active).map(c=>'<option value="'+c.class_id+'">'+esc(c.name)+'</option>').join('')
@@ -17188,22 +17197,58 @@ async function ecGenerateAdmitCards(){
   const classId=$('ecAdmitClass').value
   const secId=$('ecAdmitSection').value
   const el=$('ecAdmitBody')
+  const panel=$('ecAdmitStudentPanel')
   if(!assessId){toast('Select an assessment first','error');return}
   if(!classId){toast('Select a class','error');return}
   el.innerHTML='<div class="loading-row"><div class="spinner"></div></div>'
-  let enrollQ=sb.from('student_enrollments').select('enrollment_id,roll_no,section_id,class_id,students(full_name,father_name),classes(name),class_sections(name)').eq('session_id',SESS.session_id).eq('class_id',classId).eq('status','active').eq('relieved',false).order('roll_no')
+  panel.style.display='none'
+
+  const paidTillMonth=$('ecAdmitPaidTill')?.value||''
+  const maxPrevBal=$('ecAdmitMaxPrevBal')?.value
+  const hasFilter=!!(paidTillMonth||maxPrevBal!=='')
+  const maxPB=maxPrevBal!==''?parseFloat(maxPrevBal):Infinity
+
+  let enrollQ=sb.from('student_enrollments').select('enrollment_id,roll_no,section_id,class_id,stream_id,students(student_id,full_name,father_name,family_code,wallet_family_code),classes(name),class_sections(name)').eq('session_id',SESS.session_id).eq('class_id',classId).eq('status','active').eq('relieved',false).order('roll_no')
   if(secId) enrollQ=enrollQ.eq('section_id',secId)
   const{data:students}=await enrollQ
+  if(!(students||[]).length){el.innerHTML='<p style="color:var(--ink-faint)">No students found for this class.</p>';return}
+
   const eids=(students||[]).map(e=>e.enrollment_id)
   const secIds=[...new Set((students||[]).map(e=>e.section_id).filter(Boolean))]
   const streamIds=secIds.map(sid=>_sectionToStream[sid]).filter(Boolean)
-  const[{data:dsData},{data:assessData},{data:allotData},{data:stuSubsData},{data:stplData}]=await Promise.all([
+
+  const baseFetches=[
     sb.from('exam_datesheets').select('schedule').eq('assessment_id',assessId).maybeSingle(),
     sb.from('assessments').select('name').eq('assessment_id',assessId).single(),
     sb.from('exam_room_allotments').select('*,exam_rooms(name)').eq('assessment_id',assessId),
     eids.length?sb.from('student_subjects').select('enrollment_id,subject_id').in('enrollment_id',eids):{data:[]},
     streamIds.length?sb.from('stream_subject_template').select('stream_id,subject_id').in('stream_id',streamIds):{data:[]}
-  ])
+  ]
+
+  // Fee-related fetches (only when filters are set)
+  let feeAllocData=[], feeMasterData=[], prevBalData=[], waiverData=[]
+  let allFamilyEnrollments=[]
+  if(hasFilter){
+    // Get fee master for this class
+    baseFetches.push(sb.from('fee_master').select('class_id,stream_id,monthly_tuition').eq('session_id',SESS.session_id).eq('class_id',classId))
+    // Get payment allocations for these students
+    baseFetches.push(eids.length?sb.from('payment_allocations').select('enrollment_id,head,amount').in('enrollment_id',eids):{data:[]})
+    // Get previous balances
+    baseFetches.push(eids.length?sb.from('previous_balances').select('enrollment_id,amount').in('enrollment_id',eids):{data:[]})
+    // Get waivers
+    baseFetches.push(eids.length?sb.from('fee_waivers').select('enrollment_id,head,amount').in('enrollment_id',eids):{data:[]})
+  }
+
+  const results=await Promise.all(baseFetches)
+  const[{data:dsData},{data:assessData},{data:allotData},{data:stuSubsData},{data:stplData}]=results
+
+  if(hasFilter){
+    feeMasterData=results[5]?.data||[]
+    feeAllocData=results[6]?.data||[]
+    prevBalData=results[7]?.data||[]
+    waiverData=results[8]?.data||[]
+  }
+
   const assessName=assessData?.name||'Examination'
   const schedule=dsData?.schedule||[]
   const stplMap={}
@@ -17227,7 +17272,108 @@ async function ecGenerateAdmitCards(){
     }
     return '—'
   }
-  if(!(students||[]).length){el.innerHTML='<p style="color:var(--ink-faint)">No students found for this class.</p>';return}
+
+  // ── Fee eligibility check ──
+  let eligibleEids=new Set(eids) // default: all eligible
+  let feeReasons={} // eid -> reason string for ineligibility
+  if(hasFilter){
+    // Build fee master lookup: stream_id -> monthly_tuition
+    const fmLookup={}
+    feeMasterData.forEach(r=>{fmLookup[r.stream_id||'_']=+r.monthly_tuition||0})
+
+    // Build alloc map: eid -> { month -> total paid }
+    const allocMap={}
+    feeAllocData.forEach(a=>{
+      if(!allocMap[a.enrollment_id])allocMap[a.enrollment_id]={}
+      const h=a.head
+      allocMap[a.enrollment_id][h]=(allocMap[a.enrollment_id][h]||0)+(+a.amount||0)
+    })
+    // Build waiver map: eid -> { month -> waived amount }
+    const waiverMap={}
+    waiverData.forEach(w=>{
+      if(!waiverMap[w.enrollment_id])waiverMap[w.enrollment_id]={}
+      waiverMap[w.enrollment_id][w.head]=(waiverMap[w.enrollment_id][w.head]||0)+(+w.amount||0)
+    })
+    // Build prev balance map: eid -> amount
+    const pbMap={}
+    prevBalData.forEach(r=>{pbMap[r.enrollment_id]=+r.amount||0})
+
+    // Check paid-till-month for each student
+    if(paidTillMonth){
+      const tillIdx=AC_MONTHS.indexOf(paidTillMonth)
+      const monthsToCheck=tillIdx>=0?AC_MONTHS.slice(0,tillIdx+1):[]
+      students.forEach(s=>{
+        const streamId=s.stream_id||'_'
+        const tuition=fmLookup[streamId]??fmLookup['_']??0
+        if(tuition<=0) return // no tuition = always eligible
+        const allocs=allocMap[s.enrollment_id]||{}
+        const waivers=waiverMap[s.enrollment_id]||{}
+        for(const m of monthsToCheck){
+          const paid=(allocs[m]||0)+(waivers[m]||0)
+          if(paid<tuition){
+            eligibleEids.delete(s.enrollment_id)
+            feeReasons[s.enrollment_id]='Fees unpaid for '+m
+            break
+          }
+        }
+      })
+    }
+
+    // Check previous balance (family-level)
+    if(maxPrevBal!==''&&maxPB!==Infinity){
+      // Group students by family code
+      const familyMap={} // family_code -> [enrollment_ids]
+      const familyPB={} // family_code -> total prev balance
+      students.forEach(s=>{
+        const fc=s.students?.wallet_family_code||s.students?.family_code
+        if(!fc) return
+        if(!familyMap[fc])familyMap[fc]=[]
+        familyMap[fc].push(s.enrollment_id)
+        familyPB[fc]=(familyPB[fc]||0)+(pbMap[s.enrollment_id]||0)
+      })
+      // Also fetch siblings from OTHER classes in the same family
+      const familyCodes=[...new Set(Object.keys(familyMap))]
+      if(familyCodes.length){
+        const{data:sibEnrolls}=await sb.from('student_enrollments').select('enrollment_id,students(family_code,wallet_family_code)').eq('session_id',SESS.session_id).eq('status','active').eq('relieved',false).not('class_id','eq',classId)
+        const sibEids=(sibEnrolls||[]).map(e=>e.enrollment_id)
+        if(sibEids.length){
+          const{data:sibPB}=await sb.from('previous_balances').select('enrollment_id,amount').in('enrollment_id',sibEids)
+          const sibFcMap={}
+          ;(sibEnrolls||[]).forEach(e=>{const fc=e.students?.wallet_family_code||e.students?.family_code;if(fc)sibFcMap[e.enrollment_id]=fc})
+          ;(sibPB||[]).forEach(r=>{
+            const fc=sibFcMap[r.enrollment_id]
+            if(fc&&familyMap[fc]) familyPB[fc]=(familyPB[fc]||0)+(+r.amount||0)
+          })
+        }
+      }
+      // Now check: if family prev balance > maxPB, exclude all siblings
+      for(const[fc,total] of Object.entries(familyPB)){
+        if(total>maxPB){
+          (familyMap[fc]||[]).forEach(eid=>{
+            eligibleEids.delete(eid)
+            if(!feeReasons[eid]) feeReasons[eid]='Previous balance ₹'+Math.round(total)+' (family)'
+          })
+        }
+      }
+      // Students without family code: check individually
+      students.forEach(s=>{
+        const fc=s.students?.wallet_family_code||s.students?.family_code
+        if(fc) return // already handled
+        const pb=pbMap[s.enrollment_id]||0
+        if(pb>maxPB){
+          eligibleEids.delete(s.enrollment_id)
+          if(!feeReasons[s.enrollment_id]) feeReasons[s.enrollment_id]='Previous balance ₹'+Math.round(pb)
+        }
+      })
+    }
+  }
+
+  // ── Generated tracking ──
+  const genKey='ac_gen_'+assessId+'_'+classId
+  let genSet
+  try{genSet=new Set(JSON.parse(localStorage.getItem(genKey)||'[]'))}catch(e){genSet=new Set()}
+
+  // ── Build student data with card HTML ──
   const schoolName='SHIV PUBLIC SR. SEC. SCHOOL'
   const instructions=($('ecAdmitInstructions')?.value||'').trim()
   const instrLines=instructions?instructions.split('\n').filter(l=>l.trim()):[]
@@ -17235,7 +17381,8 @@ async function ecGenerateAdmitCards(){
   const tTo=$('ecAdmitTimeTo')?.value||''
   function fmtTime12(v){if(!v)return '';const[h,m]=v.split(':');const hr=parseInt(h);const ampm=hr>=12?'PM':'AM';const h12=hr%12||12;return h12+':'+m+' '+ampm}
   const timing=(tFrom&&tTo)?fmtTime12(tFrom)+' - '+fmtTime12(tTo):(tFrom?fmtTime12(tFrom):'')
-  const cards=students.map(s=>{
+
+  const allStudentData=students.map(s=>{
     let subIds=stuSubMap[s.enrollment_id]||[]
     if(!subIds.length&&s.section_id){
       const stId=_sectionToStream[s.section_id]
@@ -17250,15 +17397,84 @@ async function ecGenerateAdmitCards(){
     })
     examDates.sort((a,b)=>a.date.localeCompare(b.date))
     return{
+      eid:s.enrollment_id,
       name:(s.students?.full_name||'—').toUpperCase(),
       father:(s.students?.father_name||'—').toUpperCase(),
       cls:s.classes?.name||'',
       sec:s.class_sections?.name||'',
       roll:s.roll_no,
       room:roomForStudent(s),
-      examDates
+      examDates,
+      eligible:eligibleEids.has(s.enrollment_id),
+      reason:feeReasons[s.enrollment_id]||'',
+      wasGenerated:genSet.has(s.enrollment_id)
     }
   })
+
+  _ecAdmitLastStudents=allStudentData
+
+  // Determine initial checked state: eligible + not already generated
+  // If no filter, check all non-generated
+  const initialChecked=new Set()
+  allStudentData.forEach(s=>{
+    if(hasFilter){
+      if(s.eligible && !s.wasGenerated) initialChecked.add(s.eid)
+    }else{
+      if(!s.wasGenerated) initialChecked.add(s.eid)
+    }
+  })
+
+  // ── Render student selection panel ──
+  const totalEligible=allStudentData.filter(s=>s.eligible).length
+  const totalGenerated=allStudentData.filter(s=>s.wasGenerated).length
+  let ph='<div class="card" style="margin-bottom:16px"><div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;flex-wrap:wrap;gap:8px">'
+  ph+='<div style="font-weight:700;font-size:14px">Student Selection</div>'
+  ph+='<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">'
+  if(hasFilter) ph+='<span style="font-size:12px;color:var(--success);font-weight:600">Eligible: '+totalEligible+'/'+allStudentData.length+'</span>'
+  if(totalGenerated) ph+='<span style="font-size:12px;color:var(--accent);font-weight:600">Previously printed: '+totalGenerated+'</span>'
+  ph+='<button class="btn btn-soft btn-xs" onclick="ecAdmitSelectAll(true)">Select All</button>'
+  ph+='<button class="btn btn-soft btn-xs" onclick="ecAdmitSelectAll(false)">Deselect All</button>'
+  ph+='<button class="btn btn-dark btn-sm" onclick="ecAdmitRenderSelected()">Generate Selected</button>'
+  ph+='</div></div>'
+  ph+='<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:6px;max-height:300px;overflow-y:auto;padding:4px">'
+  allStudentData.forEach(s=>{
+    const checked=initialChecked.has(s.eid)?'checked':''
+    const genTag=s.wasGenerated?'<span style="font-size:10px;background:var(--accent);color:#fff;padding:1px 6px;border-radius:8px;margin-left:4px">Printed</span>':''
+    const ineligTag=(!s.eligible&&hasFilter)?'<span style="font-size:10px;background:var(--danger);color:#fff;padding:1px 6px;border-radius:8px;margin-left:4px" title="'+esc(s.reason)+'">Ineligible</span>':''
+    ph+='<label style="display:flex;align-items:center;gap:6px;padding:5px 8px;border-radius:6px;border:1px solid var(--line);cursor:pointer;font-size:12.5px;background:'+(s.eligible||!hasFilter?'transparent':'rgba(220,53,69,0.04)')+'">'
+    ph+='<input type="checkbox" data-eid="'+s.eid+'" class="ac-stu-cb" '+checked+' style="margin:0;width:16px;height:16px;flex-shrink:0">'
+    ph+='<span style="min-width:0;overflow:hidden"><span style="font-weight:600">'+esc(s.roll)+'. '+esc(s.name)+'</span><br><span style="color:var(--ink-soft);font-size:11px">'+esc(s.father)+'</span>'+genTag+ineligTag+'</span>'
+    ph+='</label>'
+  })
+  ph+='</div></div>'
+  panel.innerHTML=ph
+  panel.style.display='block'
+
+  // Auto-render selected cards
+  ecAdmitRenderSelected()
+}
+
+function ecAdmitSelectAll(state){
+  document.querySelectorAll('.ac-stu-cb').forEach(cb=>{cb.checked=state})
+}
+
+function ecAdmitRenderSelected(){
+  const el=$('ecAdmitBody')
+  const checkedEids=new Set()
+  document.querySelectorAll('.ac-stu-cb:checked').forEach(cb=>checkedEids.add(cb.dataset.eid))
+  const selected=_ecAdmitLastStudents.filter(s=>checkedEids.has(s.eid))
+  if(!selected.length){el.innerHTML='<p style="color:var(--ink-faint)">No students selected. Check students above and click "Generate Selected".</p>';return}
+
+  const assessId=$('ecAssess').value
+  const assessName=($('ecAssess').selectedOptions[0]?.text)||'Examination'
+  const schoolName='SHIV PUBLIC SR. SEC. SCHOOL'
+  const instructions=($('ecAdmitInstructions')?.value||'').trim()
+  const instrLines=instructions?instructions.split('\n').filter(l=>l.trim()):[]
+  const tFrom=$('ecAdmitTimeFrom')?.value||''
+  const tTo=$('ecAdmitTimeTo')?.value||''
+  function fmtTime12(v){if(!v)return '';const[h,m]=v.split(':');const hr=parseInt(h);const ampm=hr>=12?'PM':'AM';const h12=hr%12||12;return h12+':'+m+' '+ampm}
+  const timing=(tFrom&&tTo)?fmtTime12(tFrom)+' - '+fmtTime12(tTo):(tFrom?fmtTime12(tFrom):'')
+
   const renderFront=(c)=>{
     const clsLabel=c.cls+(c.sec?' '+c.sec:'')
     let f='<div class="ec-admit-card">'
@@ -17307,9 +17523,11 @@ async function ecGenerateAdmitCards(){
     b+='</div></div>'
     return b
   }
+
+  _ecAdmitLastCards=selected
   let h=''
-  for(let pi=0;pi<cards.length;pi+=6){
-    const batch=cards.slice(pi,pi+6)
+  for(let pi=0;pi<selected.length;pi+=6){
+    const batch=selected.slice(pi,pi+6)
     h+='<div class="ec-admit-page">'
     for(let i=0;i<6;i++){
       h+='<div class="ec-admit-cell">'
@@ -17327,11 +17545,24 @@ async function ecGenerateAdmitCards(){
   }
   el.innerHTML=h
 }
+
 function ecPrintAdmitCards(){
   if(!$('ecAdmitBody').innerHTML.trim()){toast('Generate admit cards first','error');return}
+  const assessId=$('ecAssess').value
+  const classId=$('ecAdmitClass').value
   const assessName=($('ecAssess').selectedOptions[0]?.text)||'Exam'
   const className=($('ecAdmitClass').selectedOptions[0]?.text)||'Class'
   document.title=assessName+'_'+className+'_AdmitCards'
+
+  // Mark printed students as generated
+  if(assessId&&classId&&_ecAdmitLastCards.length){
+    const genKey='ac_gen_'+assessId+'_'+classId
+    let genSet
+    try{genSet=new Set(JSON.parse(localStorage.getItem(genKey)||'[]'))}catch(e){genSet=new Set()}
+    _ecAdmitLastCards.forEach(c=>genSet.add(c.eid))
+    try{localStorage.setItem(genKey,JSON.stringify([...genSet]))}catch(e){}
+  }
+
   const style=document.createElement('style')
   style.id='ecPrintStyle'
   style.textContent='@page{size:A4 portrait;margin:0} body.ec-print-admit *{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}'
@@ -17342,6 +17573,15 @@ function ecPrintAdmitCards(){
     document.body.classList.remove('ec-print','ec-print-admit')
     style.remove()
     document.title='Admin Portal'
+    // Refresh panel to show updated "Printed" tags
+    if(_ecAdmitLastStudents.length){
+      const genKey='ac_gen_'+($('ecAssess')?.value||'')+'_'+($('ecAdmitClass')?.value||'')
+      let genSet
+      try{genSet=new Set(JSON.parse(localStorage.getItem(genKey)||'[]'))}catch(e){genSet=new Set()}
+      _ecAdmitLastStudents.forEach(s=>{s.wasGenerated=genSet.has(s.eid)})
+      // Re-render panel to update tags
+      ecGenerateAdmitCards()
+    }
   },100)
 }
 
