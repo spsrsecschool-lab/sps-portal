@@ -17317,14 +17317,20 @@ async function ecGenerateAdmitCards(){
   })
 
   // Compute family previous balance (across all siblings)
+  // Net prev balance = previous_balances.amount - payments allocated to 'Prev Balance'
+  const HEAD_PREV='Prev Balance'
   const familyMap={} // family_code -> [enrollment_ids in this class]
-  const familyPB={} // family_code -> total prev balance
+  const familyPB={} // family_code -> net prev balance
+  const stuFamilyCode={} // eid -> family_code
   students.forEach(s=>{
     const fc=s.students?.wallet_family_code||s.students?.family_code
     if(!fc) return
+    stuFamilyCode[s.enrollment_id]=fc
     if(!familyMap[fc])familyMap[fc]=[]
     familyMap[fc].push(s.enrollment_id)
-    familyPB[fc]=(familyPB[fc]||0)+(pbMap[s.enrollment_id]||0)
+    const rawPB=pbMap[s.enrollment_id]||0
+    const paidAgainstPB=allocMap[s.enrollment_id]?.[HEAD_PREV]||0
+    familyPB[fc]=(familyPB[fc]||0)+Math.max(0,rawPB-paidAgainstPB)
   })
   // Fetch siblings from other classes
   const familyCodes=[...new Set(Object.keys(familyMap))]
@@ -17332,12 +17338,19 @@ async function ecGenerateAdmitCards(){
     const{data:sibEnrolls}=await sb.from('student_enrollments').select('enrollment_id,students(family_code,wallet_family_code)').eq('session_id',SESS.session_id).eq('status','active').eq('relieved',false).not('class_id','eq',classId)
     const sibEids=(sibEnrolls||[]).map(e=>e.enrollment_id)
     if(sibEids.length){
-      const{data:sibPB}=await sb.from('previous_balances').select('enrollment_id,amount').in('enrollment_id',sibEids)
-      const sibFcMap={}
+      const[{data:sibPB},{data:sibAllocs}]=await Promise.all([
+        sb.from('previous_balances').select('enrollment_id,amount').in('enrollment_id',sibEids),
+        sb.from('payment_allocations').select('enrollment_id,amount').in('enrollment_id',sibEids).eq('head',HEAD_PREV)
+      ])
+      const sibFcMap={},sibPrevPaid={}
       ;(sibEnrolls||[]).forEach(e=>{const fc=e.students?.wallet_family_code||e.students?.family_code;if(fc)sibFcMap[e.enrollment_id]=fc})
+      ;(sibAllocs||[]).forEach(r=>{sibPrevPaid[r.enrollment_id]=(sibPrevPaid[r.enrollment_id]||0)+(+r.amount||0)})
       ;(sibPB||[]).forEach(r=>{
         const fc=sibFcMap[r.enrollment_id]
-        if(fc&&familyMap[fc]) familyPB[fc]=(familyPB[fc]||0)+(+r.amount||0)
+        if(fc&&familyMap[fc]){
+          const netPB=Math.max(0,(+r.amount||0)-(sibPrevPaid[r.enrollment_id]||0))
+          familyPB[fc]=(familyPB[fc]||0)+netPB
+        }
       })
     }
   }
@@ -17349,7 +17362,11 @@ async function ecGenerateAdmitCards(){
   // Students without family code: individual prev balance
   students.forEach(s=>{
     const fc=s.students?.wallet_family_code||s.students?.family_code
-    if(!fc) stuFamilyPB[s.enrollment_id]=pbMap[s.enrollment_id]||0
+    if(!fc){
+      const rawPB=pbMap[s.enrollment_id]||0
+      const paidAgainstPB=allocMap[s.enrollment_id]?.[HEAD_PREV]||0
+      stuFamilyPB[s.enrollment_id]=Math.max(0,rawPB-paidAgainstPB)
+    }
   })
 
   // ── Fee eligibility check ──
@@ -17437,7 +17454,8 @@ async function ecGenerateAdmitCards(){
       reason:feeReasons[s.enrollment_id]||'',
       wasGenerated:genSet.has(s.enrollment_id),
       pendingMonths:stuPendingMonths[s.enrollment_id]||[],
-      familyPrevBal:stuFamilyPB[s.enrollment_id]||0
+      familyPrevBal:stuFamilyPB[s.enrollment_id]||0,
+      familyCode:stuFamilyCode[s.enrollment_id]||''
     }
   })
 
@@ -17543,7 +17561,7 @@ function ecAdmitRenderSelected(){
   const renderBack=(c)=>{
     let b='<div class="ec-admit-back">'
     b+='<div class="ab-header"><div class="ab-title">UNCLEARED DUES</div>'
-    b+='<div class="ab-sub" style="position:relative;text-align:center">To be filled by school authorities<span style="position:absolute;right:0;top:50%;transform:translateY(-50%);font-weight:600;font-size:7.5px">Roll '+c.roll+' — '+esc(c.name)+'</span></div></div>'
+    b+='<div class="ab-sub" style="position:relative;text-align:center">To be filled by school authorities<span style="position:absolute;right:0;top:50%;transform:translateY(-50%);font-weight:600;font-size:7.5px">'+(c.familyCode||'')+' — '+esc(c.name)+'</span></div></div>'
     b+='<div class="ab-content">'
     const pm=c?.pendingMonths||[]
     const pendingText=pm.length?pm.length+' month'+(pm.length>1?'s':'')+' ('+pm.join(', ')+')':''
