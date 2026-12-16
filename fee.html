@@ -1555,8 +1555,21 @@ function switchCounterMode(mode){
   }else if(mode==='extra'){
     // Exam / Misc fees — separate from the allocation engine entirely.
     if(ec)ec.style.display='block';
-    buildExtraFeesPanel();
+    refreshExtraFeePays().then(()=>buildExtraFeesPanel());
   }
+}
+
+async function refreshExtraFeePays(){
+  try{
+    const efPayIds=examFees.map(f=>f.exam_fee_id);
+    const mfPayIds=miscFees.map(f=>f.misc_fee_id);
+    const[efpRes,mfpRes]=await Promise.all([
+      efPayIds.length?sb.from('exam_fee_payments').select('*').in('exam_fee_id',efPayIds):{data:[]},
+      mfPayIds.length?sb.from('misc_fee_payments').select('*').in('misc_fee_id',mfPayIds):{data:[]}
+    ]);
+    examFeePays={};(efpRes.data||[]).forEach(p=>{examFeePays[p.exam_fee_id+'_'+p.enrollment_id]=p});
+    miscFeePays={};(mfpRes.data||[]).forEach(p=>{miscFeePays[p.misc_fee_id+'_'+p.enrollment_id]=p});
+  }catch(e){console.warn('[fee] refreshExtraFeePays failed:',e)}
 }
 
 // Which exam fees apply to a student? Those whose assessment includes the
