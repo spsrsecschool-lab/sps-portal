@@ -16463,12 +16463,15 @@ async function qpBatchDownloadZip(){
   const zip=new JSZip()
   const assess=_qpAssessments.find(x=>x.assessment_id===_qpBatchAssessId)
   const folderName=_qpSanitizeFileName(assess?.name||'Papers')
-  const wrap=document.createElement('div')
-  wrap.style.cssText='position:absolute;left:-9999px;top:0;width:210mm'
-  document.body.appendChild(wrap)
+  const overlay=document.createElement('div')
+  overlay.style.cssText='position:fixed;inset:0;background:rgba(255,255,255,.97);z-index:99999;display:flex;align-items:center;justify-content:center'
   const statusEl=document.createElement('div')
-  statusEl.style.cssText='position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);background:var(--card);border:2px solid var(--indigo);border-radius:12px;padding:24px 36px;z-index:9999;font-size:15px;font-weight:600;box-shadow:0 8px 32px rgba(0,0,0,.2);text-align:center'
-  document.body.appendChild(statusEl)
+  statusEl.style.cssText='background:var(--card);border:2px solid var(--indigo);border-radius:12px;padding:24px 36px;font-size:15px;font-weight:600;box-shadow:0 8px 32px rgba(0,0,0,.2);text-align:center'
+  overlay.appendChild(statusEl)
+  document.body.appendChild(overlay)
+  const wrap=document.createElement('div')
+  wrap.style.cssText='position:fixed;left:0;top:0;width:794px;z-index:99998;background:#fff;overflow:auto;max-height:100vh'
+  document.body.appendChild(wrap)
   const usedNames={}
   for(let i=0;i<selected.length;i++){
     const paper=selected[i]
@@ -16482,8 +16485,9 @@ async function qpBatchDownloadZip(){
     wrap.querySelectorAll('.qp-math-render').forEach(el=>renderQPMath(el))
     const paperEl=wrap.querySelector('.qp-batch-paper')||wrap
     _qpAutoFitPages(paperEl)
-    await new Promise(r=>setTimeout(r,50))
-    const opt={margin:[5,5,5,5],filename:fname+'.pdf',image:{type:'jpeg',quality:0.95},html2canvas:{scale:2,useCORS:true,width:paperEl.scrollWidth,windowWidth:paperEl.scrollWidth},jsPDF:{unit:'mm',format:'a4',orientation:'portrait'},pagebreak:{mode:['avoid-all','css','legacy']}}
+    await new Promise(r=>setTimeout(r,100))
+    const pW=paperEl.scrollWidth||794
+    const opt={margin:[5,5,5,5],filename:fname+'.pdf',image:{type:'jpeg',quality:0.95},html2canvas:{scale:2,useCORS:true,scrollX:0,scrollY:0,width:pW,windowWidth:pW},jsPDF:{unit:'mm',format:'a4',orientation:'portrait'},pagebreak:{mode:['avoid-all','css','legacy']}}
     const blob=await html2pdf().set(opt).from(paperEl).outputPdf('blob')
     zip.file(fname+'.pdf',blob)
   }
@@ -16495,7 +16499,7 @@ async function qpBatchDownloadZip(){
   a.click()
   URL.revokeObjectURL(a.href)
   document.body.removeChild(wrap)
-  document.body.removeChild(statusEl)
+  document.body.removeChild(overlay)
   toast(selected.length+' PDFs downloaded as ZIP','success')
 }
 
