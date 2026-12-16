@@ -17225,29 +17225,24 @@ async function ecGenerateAdmitCards(){
     streamIds.length?sb.from('stream_subject_template').select('stream_id,subject_id').in('stream_id',streamIds):{data:[]}
   ]
 
-  // Fee-related fetches (only when filters are set)
+  // Fee-related fetches (always, for admit card back side data)
   let feeAllocData=[], feeMasterData=[], prevBalData=[], waiverData=[]
-  let allFamilyEnrollments=[]
-  if(hasFilter){
-    // Get fee master for this class
-    baseFetches.push(sb.from('fee_master').select('class_id,stream_id,monthly_tuition').eq('session_id',SESS.session_id).eq('class_id',classId))
-    // Get payment allocations for these students
-    baseFetches.push(eids.length?sb.from('payment_allocations').select('enrollment_id,head,amount').in('enrollment_id',eids):{data:[]})
-    // Get previous balances
-    baseFetches.push(eids.length?sb.from('previous_balances').select('enrollment_id,amount').in('enrollment_id',eids):{data:[]})
-    // Get waivers
-    baseFetches.push(eids.length?sb.from('fee_waivers').select('enrollment_id,head,amount').in('enrollment_id',eids):{data:[]})
-  }
+  // Get fee master for this class
+  baseFetches.push(sb.from('fee_master').select('class_id,stream_id,monthly_tuition').eq('session_id',SESS.session_id).eq('class_id',classId))
+  // Get payment allocations for these students
+  baseFetches.push(eids.length?sb.from('payment_allocations').select('enrollment_id,head,amount').in('enrollment_id',eids):{data:[]})
+  // Get previous balances
+  baseFetches.push(eids.length?sb.from('previous_balances').select('enrollment_id,amount').in('enrollment_id',eids):{data:[]})
+  // Get waivers
+  baseFetches.push(eids.length?sb.from('fee_waivers').select('enrollment_id,head,amount').in('enrollment_id',eids):{data:[]})
 
   const results=await Promise.all(baseFetches)
   const[{data:dsData},{data:assessData},{data:allotData},{data:stuSubsData},{data:stplData}]=results
 
-  if(hasFilter){
-    feeMasterData=results[5]?.data||[]
-    feeAllocData=results[6]?.data||[]
-    prevBalData=results[7]?.data||[]
-    waiverData=results[8]?.data||[]
-  }
+  feeMasterData=results[5]?.data||[]
+  feeAllocData=results[6]?.data||[]
+  prevBalData=results[7]?.data||[]
+  waiverData=results[8]?.data||[]
 
   const assessName=assessData?.name||'Examination'
   const schedule=dsData?.schedule||[]
@@ -17273,39 +17268,87 @@ async function ecGenerateAdmitCards(){
     return '—'
   }
 
+  // ── Fee data computation (always, for admit card back) ──
+  const fmLookup={}
+  feeMasterData.forEach(r=>{fmLookup[r.stream_id||'_']=+r.monthly_tuition||0})
+  const allocMap={}
+  feeAllocData.forEach(a=>{
+    if(!allocMap[a.enrollment_id])allocMap[a.enrollment_id]={}
+    const h=a.head
+    allocMap[a.enrollment_id][h]=(allocMap[a.enrollment_id][h]||0)+(+a.amount||0)
+  })
+  const waiverMap={}
+  waiverData.forEach(w=>{
+    if(!waiverMap[w.enrollment_id])waiverMap[w.enrollment_id]={}
+    waiverMap[w.enrollment_id][w.head]=(waiverMap[w.enrollment_id][w.head]||0)+(+w.amount||0)
+  })
+  const pbMap={}
+  prevBalData.forEach(r=>{pbMap[r.enrollment_id]=+r.amount||0})
+
+  // Compute pending months per student
+  const monthShort={April:'Apr',May:'May',June:'Jun',July:'Jul',Aug:'Aug',Sep:'Sep',Oct:'Oct',Nov:'Nov',Dec:'Dec',Jan:'Jan',Feb:'Feb',Mar:'Mar'}
+  const stuPendingMonths={} // eid -> ['Nov','Dec',...]
+  students.forEach(s=>{
+    const streamId=s.stream_id||'_'
+    const tuition=fmLookup[streamId]??fmLookup['_']??0
+    if(tuition<=0) return
+    const allocs=allocMap[s.enrollment_id]||{}
+    const waivers=waiverMap[s.enrollment_id]||{}
+    const pending=[]
+    for(const m of AC_MONTHS){
+      const paid=(allocs[m]||0)+(waivers[m]||0)
+      if(paid<tuition) pending.push(monthShort[m]||m)
+    }
+    if(pending.length) stuPendingMonths[s.enrollment_id]=pending
+  })
+
+  // Compute family previous balance (across all siblings)
+  const familyMap={} // family_code -> [enrollment_ids in this class]
+  const familyPB={} // family_code -> total prev balance
+  students.forEach(s=>{
+    const fc=s.students?.wallet_family_code||s.students?.family_code
+    if(!fc) return
+    if(!familyMap[fc])familyMap[fc]=[]
+    familyMap[fc].push(s.enrollment_id)
+    familyPB[fc]=(familyPB[fc]||0)+(pbMap[s.enrollment_id]||0)
+  })
+  // Fetch siblings from other classes
+  const familyCodes=[...new Set(Object.keys(familyMap))]
+  if(familyCodes.length){
+    const{data:sibEnrolls}=await sb.from('student_enrollments').select('enrollment_id,students(family_code,wallet_family_code)').eq('session_id',SESS.session_id).eq('status','active').eq('relieved',false).not('class_id','eq',classId)
+    const sibEids=(sibEnrolls||[]).map(e=>e.enrollment_id)
+    if(sibEids.length){
+      const{data:sibPB}=await sb.from('previous_balances').select('enrollment_id,amount').in('enrollment_id',sibEids)
+      const sibFcMap={}
+      ;(sibEnrolls||[]).forEach(e=>{const fc=e.students?.wallet_family_code||e.students?.family_code;if(fc)sibFcMap[e.enrollment_id]=fc})
+      ;(sibPB||[]).forEach(r=>{
+        const fc=sibFcMap[r.enrollment_id]
+        if(fc&&familyMap[fc]) familyPB[fc]=(familyPB[fc]||0)+(+r.amount||0)
+      })
+    }
+  }
+  // Map eid -> family prev balance
+  const stuFamilyPB={} // eid -> family total prev balance
+  for(const[fc,total] of Object.entries(familyPB)){
+    (familyMap[fc]||[]).forEach(eid=>{stuFamilyPB[eid]=total})
+  }
+  // Students without family code: individual prev balance
+  students.forEach(s=>{
+    const fc=s.students?.wallet_family_code||s.students?.family_code
+    if(!fc) stuFamilyPB[s.enrollment_id]=pbMap[s.enrollment_id]||0
+  })
+
   // ── Fee eligibility check ──
-  let eligibleEids=new Set(eids) // default: all eligible
-  let feeReasons={} // eid -> reason string for ineligibility
+  let eligibleEids=new Set(eids)
+  let feeReasons={}
   if(hasFilter){
-    // Build fee master lookup: stream_id -> monthly_tuition
-    const fmLookup={}
-    feeMasterData.forEach(r=>{fmLookup[r.stream_id||'_']=+r.monthly_tuition||0})
-
-    // Build alloc map: eid -> { month -> total paid }
-    const allocMap={}
-    feeAllocData.forEach(a=>{
-      if(!allocMap[a.enrollment_id])allocMap[a.enrollment_id]={}
-      const h=a.head
-      allocMap[a.enrollment_id][h]=(allocMap[a.enrollment_id][h]||0)+(+a.amount||0)
-    })
-    // Build waiver map: eid -> { month -> waived amount }
-    const waiverMap={}
-    waiverData.forEach(w=>{
-      if(!waiverMap[w.enrollment_id])waiverMap[w.enrollment_id]={}
-      waiverMap[w.enrollment_id][w.head]=(waiverMap[w.enrollment_id][w.head]||0)+(+w.amount||0)
-    })
-    // Build prev balance map: eid -> amount
-    const pbMap={}
-    prevBalData.forEach(r=>{pbMap[r.enrollment_id]=+r.amount||0})
-
-    // Check paid-till-month for each student
     if(paidTillMonth){
       const tillIdx=AC_MONTHS.indexOf(paidTillMonth)
       const monthsToCheck=tillIdx>=0?AC_MONTHS.slice(0,tillIdx+1):[]
       students.forEach(s=>{
         const streamId=s.stream_id||'_'
         const tuition=fmLookup[streamId]??fmLookup['_']??0
-        if(tuition<=0) return // no tuition = always eligible
+        if(tuition<=0) return
         const allocs=allocMap[s.enrollment_id]||{}
         const waivers=waiverMap[s.enrollment_id]||{}
         for(const m of monthsToCheck){
@@ -17318,35 +17361,7 @@ async function ecGenerateAdmitCards(){
         }
       })
     }
-
-    // Check previous balance (family-level)
     if(maxPrevBal!==''&&maxPB!==Infinity){
-      // Group students by family code
-      const familyMap={} // family_code -> [enrollment_ids]
-      const familyPB={} // family_code -> total prev balance
-      students.forEach(s=>{
-        const fc=s.students?.wallet_family_code||s.students?.family_code
-        if(!fc) return
-        if(!familyMap[fc])familyMap[fc]=[]
-        familyMap[fc].push(s.enrollment_id)
-        familyPB[fc]=(familyPB[fc]||0)+(pbMap[s.enrollment_id]||0)
-      })
-      // Also fetch siblings from OTHER classes in the same family
-      const familyCodes=[...new Set(Object.keys(familyMap))]
-      if(familyCodes.length){
-        const{data:sibEnrolls}=await sb.from('student_enrollments').select('enrollment_id,students(family_code,wallet_family_code)').eq('session_id',SESS.session_id).eq('status','active').eq('relieved',false).not('class_id','eq',classId)
-        const sibEids=(sibEnrolls||[]).map(e=>e.enrollment_id)
-        if(sibEids.length){
-          const{data:sibPB}=await sb.from('previous_balances').select('enrollment_id,amount').in('enrollment_id',sibEids)
-          const sibFcMap={}
-          ;(sibEnrolls||[]).forEach(e=>{const fc=e.students?.wallet_family_code||e.students?.family_code;if(fc)sibFcMap[e.enrollment_id]=fc})
-          ;(sibPB||[]).forEach(r=>{
-            const fc=sibFcMap[r.enrollment_id]
-            if(fc&&familyMap[fc]) familyPB[fc]=(familyPB[fc]||0)+(+r.amount||0)
-          })
-        }
-      }
-      // Now check: if family prev balance > maxPB, exclude all siblings
       for(const[fc,total] of Object.entries(familyPB)){
         if(total>maxPB){
           (familyMap[fc]||[]).forEach(eid=>{
@@ -17355,10 +17370,9 @@ async function ecGenerateAdmitCards(){
           })
         }
       }
-      // Students without family code: check individually
       students.forEach(s=>{
         const fc=s.students?.wallet_family_code||s.students?.family_code
-        if(fc) return // already handled
+        if(fc) return
         const pb=pbMap[s.enrollment_id]||0
         if(pb>maxPB){
           eligibleEids.delete(s.enrollment_id)
@@ -17407,7 +17421,9 @@ async function ecGenerateAdmitCards(){
       examDates,
       eligible:eligibleEids.has(s.enrollment_id),
       reason:feeReasons[s.enrollment_id]||'',
-      wasGenerated:genSet.has(s.enrollment_id)
+      wasGenerated:genSet.has(s.enrollment_id),
+      pendingMonths:stuPendingMonths[s.enrollment_id]||[],
+      familyPrevBal:stuFamilyPB[s.enrollment_id]||0
     }
   })
 
@@ -17439,11 +17455,12 @@ async function ecGenerateAdmitCards(){
   ph+='<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:6px;max-height:300px;overflow-y:auto;padding:4px">'
   allStudentData.forEach(s=>{
     const checked=initialChecked.has(s.eid)?'checked':''
-    const genTag=s.wasGenerated?'<span style="font-size:10px;background:var(--accent);color:#fff;padding:1px 6px;border-radius:8px;margin-left:4px">Printed</span>':''
-    const ineligTag=(!s.eligible&&hasFilter)?'<span style="font-size:10px;background:var(--danger);color:#fff;padding:1px 6px;border-radius:8px;margin-left:4px" title="'+esc(s.reason)+'">Ineligible</span>':''
+    const genTag=s.wasGenerated?'<span style="font-size:10px;background:var(--accent);color:#fff;padding:1px 6px;border-radius:8px">Printed</span>':''
+    const ineligTag=(!s.eligible&&hasFilter)?'<span style="font-size:10px;background:var(--danger);color:#fff;padding:1px 6px;border-radius:8px;white-space:nowrap;flex-shrink:0" title="'+esc(s.reason)+'">Ineligible</span>':''
     ph+='<label style="display:flex;align-items:center;gap:6px;padding:5px 8px;border-radius:6px;border:1px solid var(--line);cursor:pointer;font-size:12.5px;background:'+(s.eligible||!hasFilter?'transparent':'rgba(220,53,69,0.04)')+'">'
     ph+='<input type="checkbox" data-eid="'+s.eid+'" class="ac-stu-cb" '+checked+' style="margin:0;width:16px;height:16px;flex-shrink:0">'
-    ph+='<span style="min-width:0;overflow:hidden"><span style="font-weight:600">'+esc(s.roll)+'. '+esc(s.name)+'</span><br><span style="color:var(--ink-soft);font-size:11px">'+esc(s.father)+'</span>'+genTag+ineligTag+'</span>'
+    ph+='<span style="min-width:0;overflow:hidden;flex:1"><span style="font-weight:600">'+esc(s.roll)+'. '+esc(s.name)+'</span><br><span style="color:var(--ink-soft);font-size:11px">'+esc(s.father)+'</span> '+genTag+'</span>'
+    if(ineligTag) ph+=ineligTag
     ph+='</label>'
   })
   ph+='</div></div>'
@@ -17509,12 +17526,16 @@ function ecAdmitRenderSelected(){
     f+='</div></div>'
     return f
   }
-  const renderBack=()=>{
+  const renderBack=(c)=>{
     let b='<div class="ec-admit-back">'
     b+='<div class="ab-header"><div class="ab-title">UNCLEARED DUES</div>'
     b+='<div class="ab-sub">To be filled by school authorities</div></div>'
     b+='<div class="ab-content">'
-    b+='<div class="ab-dues"><table><thead><tr><th style="width:55%">Pending Fees</th><th>Pending Balance</th></tr></thead><tbody><tr><td></td><td></td></tr></tbody></table></div>'
+    const pm=c?.pendingMonths||[]
+    const pendingText=pm.length?pm.length+' month'+(pm.length>1?'s':'')+' ('+pm.join(', ')+')':''
+    const pbAmt=c?.familyPrevBal||0
+    const pbText=pbAmt>0?'₹'+pbAmt.toLocaleString('en-IN'):''
+    b+='<div class="ab-dues"><table><thead><tr><th style="width:55%">Pending Fees</th><th>Previous Balance</th></tr></thead><tbody><tr><td>'+pendingText+'</td><td>'+pbText+'</td></tr></tbody></table></div>'
     if(instrLines.length){
       b+='<div class="ab-instr"><div class="ab-instr-title">Instructions</div><ul>'
       instrLines.forEach(l=>{b+='<li>'+esc(l).replace(/\*([^*]+)\*/g,'<b>$1</b>')+'</li>'})
@@ -17538,7 +17559,7 @@ function ecAdmitRenderSelected(){
     h+='<div class="ec-admit-page">'
     for(let i=0;i<6;i++){
       h+='<div class="ec-admit-cell">'
-      if(batch[i]) h+=renderBack()
+      if(batch[i]) h+=renderBack(batch[i])
       h+='</div>'
     }
     h+='</div>'
