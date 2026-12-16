@@ -968,11 +968,11 @@ async function loadAll(){
 
       // Payment status for both (single source of truth, shared with teachers).
       const efPayIds=examFees.map(f=>f.exam_fee_id);
-      const{data:efp}=efPayIds.length?await sb.from('exam_fee_payments').select('*').in('exam_fee_id',efPayIds):{data:[]};
-      examFeePays={};(efp||[]).forEach(p=>{examFeePays[p.exam_fee_id+'_'+p.enrollment_id]=p});
+      const efpRes=efPayIds.length?await selectInChunks('exam_fee_payments','*','exam_fee_id',efPayIds):{data:[]};
+      examFeePays={};(efpRes.data||[]).forEach(p=>{examFeePays[p.exam_fee_id+'_'+p.enrollment_id]=p});
       const mfPayIds=miscFees.map(f=>f.misc_fee_id);
-      const{data:mfp}=mfPayIds.length?await sb.from('misc_fee_payments').select('*').in('misc_fee_id',mfPayIds):{data:[]};
-      miscFeePays={};(mfp||[]).forEach(p=>{miscFeePays[p.misc_fee_id+'_'+p.enrollment_id]=p});
+      const mfpRes=mfPayIds.length?await selectInChunks('misc_fee_payments','*','misc_fee_id',mfPayIds):{data:[]};
+      miscFeePays={};(mfpRes.data||[]).forEach(p=>{miscFeePays[p.misc_fee_id+'_'+p.enrollment_id]=p});
     }catch(exErr){
       console.warn('[fee] exam/misc fee load failed (non-fatal):',exErr);
       examFees=[];miscFees=[];examFeePays={};miscFeePays={};
@@ -1584,12 +1584,12 @@ async function refreshExtraFeePays(){
     // Re-fetch misc fees
     const{data:mfRows}=await sb.from('misc_fees').select('*').eq('session_id',viewSession||'').eq('is_collection_unlocked',true);
     if(mfRows)miscFees=mfRows;
-    // Re-fetch payments
+    // Re-fetch payments (use selectInChunks to avoid Supabase 1000-row default limit)
     const efPayIds=examFees.map(f=>f.exam_fee_id);
     const mfPayIds=miscFees.map(f=>f.misc_fee_id);
     const[efpRes,mfpRes]=await Promise.all([
-      efPayIds.length?sb.from('exam_fee_payments').select('*').in('exam_fee_id',efPayIds):{data:[]},
-      mfPayIds.length?sb.from('misc_fee_payments').select('*').in('misc_fee_id',mfPayIds):{data:[]}
+      efPayIds.length?selectInChunks('exam_fee_payments','*','exam_fee_id',efPayIds):{data:[]},
+      mfPayIds.length?selectInChunks('misc_fee_payments','*','misc_fee_id',mfPayIds):{data:[]}
     ]);
     examFeePays={};(efpRes.data||[]).forEach(p=>{examFeePays[p.exam_fee_id+'_'+p.enrollment_id]=p});
     miscFeePays={};(mfpRes.data||[]).forEach(p=>{miscFeePays[p.misc_fee_id+'_'+p.enrollment_id]=p});
