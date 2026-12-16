@@ -15761,6 +15761,9 @@ function qpParseText(text){
       else if(_lastTarget==='option'&&curSp&&_lastOptIdx>=0&&curSp.options[_lastOptIdx]){
         curSp.options[_lastOptIdx].text_alt=altText
       }
+      else if(_lastTarget==='child'&&curSp&&curSp.children&&curSp.children.length){
+        curSp.children[curSp.children.length-1].text_alt=altText
+      }
       continue
     }
 
@@ -15939,7 +15942,7 @@ function qpParseText(text){
       }
     }
 
-    // Sub-item (child) of current subpart: lines starting with "- "
+    // Sub-item (child) of current subpart: lines starting with "- " OR (a)/(b)/etc in non-MCQ questions
     if(curSp&&/^-\s+/.test(line)){
       const childText=line.replace(/^-\s+/,'').trim()
       if(childText){
@@ -15948,6 +15951,15 @@ function qpParseText(text){
         _lastTarget='child'
       }
       continue
+    }
+    if(curSp&&curQ.type!=='mcq'&&/^\(?[a-z]\)\s/i.test(line)){
+      const cm=line.match(/^\(?[a-z]\)\s*(.+)$/i)
+      if(cm){
+        if(!curSp.children)curSp.children=[]
+        curSp.children.push({id:_qpId(),text:cm[1].trim(),image_url:null})
+        _lastTarget='child'
+        continue
+      }
     }
 
     // Continuation text
