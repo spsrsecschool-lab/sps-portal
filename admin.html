@@ -17285,8 +17285,22 @@ async function ecGenerateAdmitCards(){
   const pbMap={}
   prevBalData.forEach(r=>{pbMap[r.enrollment_id]=+r.amount||0})
 
-  // Compute pending months per student
+  // Determine exam month from datesheet (last exam date's month)
   const monthShort={April:'Apr',May:'May',June:'Jun',July:'Jul',Aug:'Aug',Sep:'Sep',Oct:'Oct',Nov:'Nov',Dec:'Dec',Jan:'Jan',Feb:'Feb',Mar:'Mar'}
+  const calMonthToAc={3:'April',4:'May',5:'June',6:'July',7:'Aug',8:'Sep',9:'Oct',10:'Nov',11:'Dec',0:'Jan',1:'Feb',2:'Mar'}
+  let examTillIdx=AC_MONTHS.length-1 // default: full year
+  const allExamDates=schedule.filter(r=>r.date&&(r.entries?.[classId]||'').trim()).map(r=>r.date).sort()
+  if(allExamDates.length){
+    const lastDate=new Date(allExamDates[allExamDates.length-1]+'T00:00:00')
+    const examAcMonth=calMonthToAc[lastDate.getMonth()]
+    if(examAcMonth){
+      const idx=AC_MONTHS.indexOf(examAcMonth)
+      if(idx>=0) examTillIdx=idx
+    }
+  }
+  const monthsTillExam=AC_MONTHS.slice(0,examTillIdx+1)
+
+  // Compute pending months per student (only up to exam month)
   const stuPendingMonths={} // eid -> ['Nov','Dec',...]
   students.forEach(s=>{
     const streamId=s.stream_id||'_'
@@ -17295,7 +17309,7 @@ async function ecGenerateAdmitCards(){
     const allocs=allocMap[s.enrollment_id]||{}
     const waivers=waiverMap[s.enrollment_id]||{}
     const pending=[]
-    for(const m of AC_MONTHS){
+    for(const m of monthsTillExam){
       const paid=(allocs[m]||0)+(waivers[m]||0)
       if(paid<tuition) pending.push(monthShort[m]||m)
     }
