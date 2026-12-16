@@ -2454,6 +2454,7 @@ tbody tr:hover td{background:var(--lav-50)}
             <button class="btn btn-soft btn-sm" onclick="qpBatchSelectAll()">Select All</button>
             <button class="btn btn-soft btn-sm" onclick="qpBatchDeselectAll()">Deselect All</button>
             <button class="btn btn-dark btn-sm" onclick="qpBatchPreview()"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg> Preview &amp; Print Selected</button>
+            <button class="btn btn-dark btn-sm" onclick="qpBatchDownloadZip()" style="background:var(--indigo)"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> Download ZIP</button>
           </div>
         </div>
         <div id="qpBatchSelect"></div>
@@ -16451,6 +16452,50 @@ async function qpBatchPreview(){
   const assess=_qpAssessments.find(x=>x.assessment_id===_qpBatchAssessId)
   document.title=_qpSanitizeFileName((assess?.name||'Papers')+'_batch_'+selected.length+'_papers')
   setTimeout(()=>{window.print()},500)
+}
+
+async function qpBatchDownloadZip(){
+  await loadKaTeX()
+  const ids=[...document.querySelectorAll('.qp-batch-cb:checked')].map(cb=>cb.value)
+  if(!ids.length){toast('Select at least one paper','warn');return}
+  const selected=_qpList.filter(p=>ids.includes(p.paper_id))
+  if(!window.html2pdf)await loadScript('https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js')
+  const zip=new JSZip()
+  const assess=_qpAssessments.find(x=>x.assessment_id===_qpBatchAssessId)
+  const folderName=_qpSanitizeFileName(assess?.name||'Papers')
+  const wrap=document.createElement('div')
+  wrap.style.cssText='position:absolute;left:-9999px;top:0;width:210mm'
+  document.body.appendChild(wrap)
+  const statusEl=document.createElement('div')
+  statusEl.style.cssText='position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);background:var(--card);border:2px solid var(--indigo);border-radius:12px;padding:24px 36px;z-index:9999;font-size:15px;font-weight:600;box-shadow:0 8px 32px rgba(0,0,0,.2);text-align:center'
+  document.body.appendChild(statusEl)
+  const usedNames={}
+  for(let i=0;i<selected.length;i++){
+    const paper=selected[i]
+    statusEl.textContent='Generating PDF '+(i+1)+' of '+selected.length+'...'
+    const cn=(ALL_CLASSES.find(x=>x.class_id===paper.class_id)||{}).name||'Class'
+    const sn=(ALL_SUBJECTS.find(x=>x.subject_id===paper.subject_id)||{}).name||'Subject'
+    let fname=_qpSanitizeFileName(cn+'_'+sn)
+    if(usedNames[fname]){usedNames[fname]++;fname+='_'+usedNames[fname]}else{usedNames[fname]=1}
+    wrap.innerHTML=_qpRenderOnePaper(paper)
+    wrap.querySelectorAll('.qp-math-render').forEach(el=>renderQPMath(el))
+    const paperEl=wrap.querySelector('.qp-batch-paper')||wrap
+    _qpAutoFitPages(paperEl)
+    await new Promise(r=>setTimeout(r,50))
+    const opt={margin:[5,5,5,5],filename:fname+'.pdf',image:{type:'jpeg',quality:0.95},html2canvas:{scale:2,useCORS:true,width:paperEl.scrollWidth,windowWidth:paperEl.scrollWidth},jsPDF:{unit:'mm',format:'a4',orientation:'portrait'},pagebreak:{mode:['avoid-all','css','legacy']}}
+    const blob=await html2pdf().set(opt).from(paperEl).outputPdf('blob')
+    zip.file(fname+'.pdf',blob)
+  }
+  statusEl.textContent='Creating ZIP...'
+  const zipBlob=await zip.generateAsync({type:'blob'})
+  const a=document.createElement('a')
+  a.href=URL.createObjectURL(zipBlob)
+  a.download=folderName+'_papers.zip'
+  a.click()
+  URL.revokeObjectURL(a.href)
+  document.body.removeChild(wrap)
+  document.body.removeChild(statusEl)
+  toast(selected.length+' PDFs downloaded as ZIP','success')
 }
 
 function _qpRenderOnePaper(c,_biPass){
