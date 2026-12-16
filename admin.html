@@ -7505,10 +7505,70 @@ function fcToggleOwed(key){
   tog.querySelector('.fc-track').style.background=owed?'var(--danger)':'var(--success)'
   tog.querySelector('.fc-thumb').style.left=owed?'18px':'2px'
 }
+function fcShowStudentList(classId,secId,type){
+  const{paidMap,naMap,waivedMap}=fcComputeStats()
+  const{enrollments}=_fcData
+  let filtered=enrollments.filter(e=>e.class_id===classId&&(!secId||e.section_id===secId))
+  const list=[]
+  filtered.forEach(e=>{
+    const f=fcFeeForStudent(e.enrollment_id);if(!f)return
+    const k=f.exam_fee_id+'_'+e.enrollment_id
+    const na=!!naMap[k],wp=waivedMap[k],paid=!!paidMap[k]
+    if(type==='paid'&&(paid||wp))list.push(e)
+    else if(type==='pending'&&!paid&&!na&&!wp)list.push(e)
+    else if(type==='na'&&na)list.push(e)
+    else if(type==='waived'&&wp)list.push(e)
+  })
+  list.sort((a,b)=>(parseInt(a.roll_no)||0)-(parseInt(b.roll_no)||0))
+  const cls=filtered[0]?.classes?.name||'?'
+  const sec=filtered[0]?.class_sections?.name||''
+  const labels={paid:'Paid',pending:'Pending',na:'Not Appearing',waived:'Waived'}
+  const colors={paid:'var(--success)',pending:'var(--danger)',na:'var(--ink-soft)',waived:'#7C3AED'}
+  let h='<div style="font-size:13px;color:var(--ink-soft);margin-bottom:10px">'+esc(cls)+(sec?' — '+esc(sec):'')+' · <b style="color:'+colors[type]+'">'+list.length+' '+labels[type]+'</b></div>'
+  if(!list.length){h+='<div style="text-align:center;padding:20px;color:var(--ink-faint)">No students</div>';openModal(labels[type]+' Students',h);return}
+  h+='<div class="table-wrap"><table><thead><tr><th>Roll</th><th>Student Name</th><th>Father\'s Name</th></tr></thead><tbody>'
+  list.forEach(e=>{h+='<tr><td class="mono" style="font-weight:700">'+esc(e.roll_no||'—')+'</td><td style="font-weight:600">'+esc(e.students?.full_name||'?')+'</td><td>'+esc(e.students?.father_name||'—')+'</td></tr>'})
+  h+='</tbody></table></div>'
+  openModal(labels[type]+' Students',h,'',true)
+}
+function fcShowCollectionBreakdown(classId,secId){
+  const{paidMap,waivedMap}=fcComputeStats()
+  const{enrollments}=_fcData
+  let filtered=enrollments.filter(e=>e.class_id===classId&&(!secId||e.section_id===secId))
+  const adminList=[],teacherList=[]
+  let adminAmt=0,teacherAmt=0
+  filtered.forEach(e=>{
+    const f=fcFeeForStudent(e.enrollment_id);if(!f)return
+    const k=f.exam_fee_id+'_'+e.enrollment_id
+    const pRec=paidMap[k],wp=waivedMap[k]
+    if(wp){adminList.push({e,mode:'Waived',time:''});adminAmt+=f.amount||0;return}
+    if(!pRec)return
+    const amt=f.amount||0
+    const mode=pRec.collection_mode||'—'
+    const time=pRec.paid_at?new Date(pRec.paid_at).toLocaleString('en-IN',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}):''
+    if(pRec.collected_by_type==='teacher'){teacherList.push({e,mode,time});teacherAmt+=amt}
+    else{adminList.push({e,mode,time});adminAmt+=amt}
+  })
+  const cls=filtered[0]?.classes?.name||'?'
+  const sec=filtered[0]?.class_sections?.name||''
+  const renderTable=(rows)=>{
+    if(!rows.length)return '<div style="text-align:center;padding:12px;color:var(--ink-faint)">None</div>'
+    let t='<div class="table-wrap"><table><thead><tr><th>Roll</th><th>Student Name</th><th>Mode</th><th>Date</th></tr></thead><tbody>'
+    rows.forEach(r=>{t+='<tr><td class="mono" style="font-weight:700">'+esc(r.e.roll_no||'—')+'</td><td style="font-weight:600">'+esc(r.e.students?.full_name||'?')+'</td><td>'+esc(r.mode)+'</td><td style="font-size:11px;color:var(--ink-soft)">'+esc(r.time)+'</td></tr>'})
+    t+='</tbody></table></div>';return t
+  }
+  let h='<div style="font-size:13px;color:var(--ink-soft);margin-bottom:12px">'+esc(cls)+(sec?' — '+esc(sec):'')+' · Total Collected: <b style="color:var(--success)">₹'+(adminAmt+teacherAmt).toLocaleString('en-IN')+'</b></div>'
+  h+='<div style="margin-bottom:14px"><div style="font-weight:700;font-size:14px;margin-bottom:6px;display:flex;align-items:center;gap:6px"><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--indigo)"></span> Admin Collected <span style="font-weight:400;color:var(--ink-soft);font-size:12px">('+adminList.length+' students · ₹'+adminAmt.toLocaleString('en-IN')+')</span></div>'
+  h+=renderTable(adminList)+'</div>'
+  h+='<div><div style="font-weight:700;font-size:14px;margin-bottom:6px;display:flex;align-items:center;gap:6px"><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--success)"></span> Teacher Collected <span style="font-weight:400;color:var(--ink-soft);font-size:12px">('+teacherList.length+' students · ₹'+teacherAmt.toLocaleString('en-IN')+')</span></div>'
+  h+=renderTable(teacherList)+'</div>'
+  openModal('Collection Breakdown',h,'',true)
+}
 function fcRenderOverview(){
   const{secStat}=fcComputeStats()
   const el=$('fcTabContent')
   const rows=Object.values(secStat).sort((a,b)=>{const ai=(ALL_CLASSES||[]).find(c=>c.name===a.cls);const bi=(ALL_CLASSES||[]).find(c=>c.name===b.cls);const so=((ai?.sort_order||0)-(bi?.sort_order||0));return so||a.sec.localeCompare(b.sec)})
+  const lnk='cursor:pointer;text-decoration:underline;text-underline-offset:2px;'
   let h='<div class="card"><div class="table-wrap"><table><thead><tr><th>Class</th><th>Section</th><th>Given</th><th>Amount</th><th style="color:var(--success)">Paid</th><th style="color:var(--danger)">Pending</th><th style="color:var(--ink-soft)">NA</th><th style="color:#8B5CF6">Waived</th><th>Collected</th><th>Pending Amt</th><th></th><th>Progress</th></tr></thead><tbody>'
   rows.forEach((s,i)=>{
     const key=s.cls+'_'+s.sec
@@ -7516,7 +7576,14 @@ function fcRenderOverview(){
     const pendClr=owed?'var(--danger)':'var(--success)'
     const effective=s.total-s.na
     const pct=effective?Math.round(s.paid/effective*100):0
-    h+='<tr><td style="font-weight:700">'+esc(s.cls)+'</td><td>'+esc(s.sec||'—')+'</td><td>'+s.total+'</td><td>₹'+s.amt+'</td><td style="color:var(--success);font-weight:700">'+s.paid+'</td><td style="color:var(--danger);font-weight:700">'+s.pending+'</td><td style="color:var(--ink-soft)">'+s.na+'</td><td style="color:#8B5CF6">'+s.waived+'</td><td>₹'+(s.paid*s.amt).toLocaleString('en-IN')+'</td>'
+    const cid="'"+s.classId+"'"
+    const sid=s.secId?"'"+s.secId+"'":"''"
+    h+='<tr><td style="font-weight:700">'+esc(s.cls)+'</td><td>'+esc(s.sec||'—')+'</td><td>'+s.total+'</td><td>₹'+s.amt+'</td>'
+    h+='<td style="color:var(--success);font-weight:700;'+lnk+'" onclick="fcShowStudentList('+cid+','+sid+',\'paid\')">'+s.paid+'</td>'
+    h+='<td style="color:var(--danger);font-weight:700;'+lnk+'" onclick="fcShowStudentList('+cid+','+sid+',\'pending\')">'+s.pending+'</td>'
+    h+='<td style="color:var(--ink-soft);'+lnk+'" onclick="fcShowStudentList('+cid+','+sid+',\'na\')">'+s.na+'</td>'
+    h+='<td style="color:#8B5CF6;'+lnk+'" onclick="fcShowStudentList('+cid+','+sid+',\'waived\')">'+s.waived+'</td>'
+    h+='<td style="'+lnk+'color:var(--success)" onclick="fcShowCollectionBreakdown('+cid+','+sid+')">₹'+(s.paid*s.amt).toLocaleString('en-IN')+'</td>'
     h+='<td id="fc-pend-'+key+'" style="color:'+pendClr+';font-weight:700">₹'+(s.pending*s.amt).toLocaleString('en-IN')+'</td>'
     h+='<td id="fc-tog-'+key+'"><label style="position:relative;display:inline-block;width:36px;height:20px;cursor:pointer" onclick="fcToggleOwed(\''+key+'\')"><span class="fc-track" style="position:absolute;inset:0;background:'+pendClr+';border-radius:10px;transition:.2s"></span><span class="fc-thumb" style="position:absolute;left:'+(owed?'18px':'2px')+';top:2px;width:16px;height:16px;background:#fff;border-radius:50%;transition:.2s"></span></label></td>'
     h+='<td><div style="display:flex;align-items:center;gap:4px"><div style="background:var(--line);border-radius:4px;height:8px;width:80px;overflow:hidden"><div style="background:var(--success);height:100%;width:'+pct+'%"></div></div><span style="font-size:10px;color:var(--ink-soft)">'+pct+'%</span></div></td></tr>'
