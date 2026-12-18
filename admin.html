@@ -2552,6 +2552,18 @@ tbody tr:hover td{background:var(--lav-50)}
           </div>
           <div class="form-row" style="margin-bottom:12px"><div class="fg" style="max-width:150px"><label>Exam Time From</label><input id="ecAdmitTimeFrom" type="time" style="font-size:13px;padding:8px;border:1.5px solid var(--line);border-radius:var(--radius-sm)" onchange="ecSaveAdmitSettings()"></div><div class="fg" style="max-width:150px"><label>Exam Time To</label><input id="ecAdmitTimeTo" type="time" style="font-size:13px;padding:8px;border:1.5px solid var(--line);border-radius:var(--radius-sm)" onchange="ecSaveAdmitSettings()"></div></div>
           <div class="fg" style="max-width:100%;margin-bottom:12px"><label>Instructions (printed on admit card back)</label><textarea id="ecAdmitInstructions" rows="4" style="width:100%;font-size:13px;padding:8px;border:1.5px solid var(--line);border-radius:var(--radius-sm);resize:vertical" placeholder="Enter instructions for students..." onchange="ecSaveAdmitSettings()"></textarea></div>
+          <div class="form-row" style="margin-bottom:0;align-items:flex-start;gap:24px">
+            <div class="fg" style="max-width:220px">
+              <label>Principal Signature</label>
+              <div id="ecSignPrincipalPreview" style="height:50px;border:1.5px dashed var(--line);border-radius:var(--radius-sm);display:flex;align-items:center;justify-content:center;margin-bottom:6px;background:var(--surface);overflow:hidden"><span style="font-size:11px;color:var(--ink-faint)">No signature</span></div>
+              <div style="display:flex;gap:6px"><label class="btn btn-soft btn-xs" style="cursor:pointer">Upload<input type="file" accept="image/*" style="display:none" onchange="ecUploadSign('principal',this)"></label><button class="btn btn-soft btn-xs" style="color:var(--danger)" onclick="ecRemoveSign('principal')">Remove</button></div>
+            </div>
+            <div class="fg" style="max-width:220px">
+              <label>Exam Head Signature</label>
+              <div id="ecSignExamHeadPreview" style="height:50px;border:1.5px dashed var(--line);border-radius:var(--radius-sm);display:flex;align-items:center;justify-content:center;margin-bottom:6px;background:var(--surface);overflow:hidden"><span style="font-size:11px;color:var(--ink-faint)">No signature</span></div>
+              <div style="display:flex;gap:6px"><label class="btn btn-soft btn-xs" style="cursor:pointer">Upload<input type="file" accept="image/*" style="display:none" onchange="ecUploadSign('examHead',this)"></label><button class="btn btn-soft btn-xs" style="color:var(--danger)" onclick="ecRemoveSign('examHead')">Remove</button></div>
+            </div>
+          </div>
         </div>
         <div id="ecAdmitStudentPanel" style="display:none"></div>
         <div id="ecAdmitBody"></div>
@@ -16744,6 +16756,7 @@ function ecOpenSub(key){
   else if(key==='attend'){ecLoadAttendRooms()}
   else if(key==='admit'){ecLoadAdmitSettings()}
 }
+let _ecSignatures={principal:'',examHead:''}
 async function ecLoadAdmitSettings(){
   const assessId=$('ecAssess').value
   if(!assessId)return
@@ -16752,12 +16765,45 @@ async function ecLoadAdmitSettings(){
   if($('ecAdmitInstructions'))$('ecAdmitInstructions').value=s.instructions||''
   if($('ecAdmitTimeFrom'))$('ecAdmitTimeFrom').value=s.timeFrom||''
   if($('ecAdmitTimeTo'))$('ecAdmitTimeTo').value=s.timeTo||''
+  _ecSignatures.principal=s.signPrincipal||''
+  _ecSignatures.examHead=s.signExamHead||''
+  ecRenderSignPreview('principal')
+  ecRenderSignPreview('examHead')
 }
 async function ecSaveAdmitSettings(){
   const assessId=$('ecAssess').value
   if(!assessId)return
-  const settings={instructions:($('ecAdmitInstructions')?.value||'').trim(),timeFrom:($('ecAdmitTimeFrom')?.value||'').trim(),timeTo:($('ecAdmitTimeTo')?.value||'').trim()}
+  const settings={instructions:($('ecAdmitInstructions')?.value||'').trim(),timeFrom:($('ecAdmitTimeFrom')?.value||'').trim(),timeTo:($('ecAdmitTimeTo')?.value||'').trim(),signPrincipal:_ecSignatures.principal,signExamHead:_ecSignatures.examHead}
   await sb.from('assessments').update({admit_card_settings:settings}).eq('assessment_id',assessId)
+}
+function ecRenderSignPreview(type){
+  const id=type==='principal'?'ecSignPrincipalPreview':'ecSignExamHeadPreview'
+  const el=$(id)
+  if(!el)return
+  const src=_ecSignatures[type]
+  if(src){
+    el.innerHTML='<img src="'+src+'" style="max-height:48px;max-width:100%;object-fit:contain">'
+  }else{
+    el.innerHTML='<span style="font-size:11px;color:var(--ink-faint)">No signature</span>'
+  }
+}
+function ecUploadSign(type,inp){
+  const file=inp.files?.[0]
+  if(!file)return
+  if(file.size>500*1024){toast('Signature image must be under 500KB','error');inp.value='';return}
+  const reader=new FileReader()
+  reader.onload=()=>{
+    _ecSignatures[type]=reader.result
+    ecRenderSignPreview(type)
+    ecSaveAdmitSettings()
+  }
+  reader.readAsDataURL(file)
+  inp.value=''
+}
+function ecRemoveSign(type){
+  _ecSignatures[type]=''
+  ecRenderSignPreview(type)
+  ecSaveAdmitSettings()
 }
 function ecBackToMenu(){openSub('examconduct','sub-ec-menu')}
 function ecOnAssessChange(){}
@@ -17641,7 +17687,9 @@ function ecAdmitRenderSelected(){
       f+='</div>'
     }
     f+='</div>'
-    f+='<div class="ac-sign"><span><span class="ac-sline"></span>Principal</span><span><span class="ac-sline"></span>Examination Head</span></div>'
+    const pSign=_ecSignatures.principal?'<img src="'+_ecSignatures.principal+'" style="max-height:22px;max-width:78px;object-fit:contain;display:block;margin:0 auto">':''
+    const eSign=_ecSignatures.examHead?'<img src="'+_ecSignatures.examHead+'" style="max-height:22px;max-width:78px;object-fit:contain;display:block;margin:0 auto">':''
+    f+='<div class="ac-sign"><span>'+pSign+'<span class="ac-sline"></span>Principal</span><span>'+eSign+'<span class="ac-sline"></span>Examination Head</span></div>'
     f+='</div></div>'
     return f
   }
