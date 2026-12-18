@@ -2548,6 +2548,7 @@ tbody tr:hover td{background:var(--lav-50)}
           <div class="form-row" style="margin-bottom:12px;align-items:flex-end">
             <div class="fg" style="max-width:180px"><label>Fees paid till</label><select id="ecAdmitPaidTill" style="font-size:13px;padding:8px;border:1.5px solid var(--line);border-radius:var(--radius-sm)"><option value="">— No filter —</option><option value="April">April</option><option value="May">May</option><option value="June">June</option><option value="July">July</option><option value="Aug">August</option><option value="Sep">September</option><option value="Oct">October</option><option value="Nov">November</option><option value="Dec">December</option><option value="Jan">January</option><option value="Feb">February</option><option value="Mar">March</option></select></div>
             <div class="fg" style="max-width:200px"><label>Max previous balance</label><input id="ecAdmitMaxPrevBal" type="number" min="0" placeholder="e.g. 10000" style="font-size:13px;padding:8px;border:1.5px solid var(--line);border-radius:var(--radius-sm)"></div>
+            <div class="fg" style="max-width:180px"><label>Last payment after</label><input id="ecAdmitLastPayAfter" type="date" style="font-size:13px;padding:8px;border:1.5px solid var(--line);border-radius:var(--radius-sm)"></div>
           </div>
           <div class="form-row" style="margin-bottom:12px"><div class="fg" style="max-width:150px"><label>Exam Time From</label><input id="ecAdmitTimeFrom" type="time" style="font-size:13px;padding:8px;border:1.5px solid var(--line);border-radius:var(--radius-sm)" onchange="ecSaveAdmitSettings()"></div><div class="fg" style="max-width:150px"><label>Exam Time To</label><input id="ecAdmitTimeTo" type="time" style="font-size:13px;padding:8px;border:1.5px solid var(--line);border-radius:var(--radius-sm)" onchange="ecSaveAdmitSettings()"></div></div>
           <div class="fg" style="max-width:100%;margin-bottom:12px"><label>Instructions (printed on admit card back)</label><textarea id="ecAdmitInstructions" rows="4" style="width:100%;font-size:13px;padding:8px;border:1.5px solid var(--line);border-radius:var(--radius-sm);resize:vertical" placeholder="Enter instructions for students..." onchange="ecSaveAdmitSettings()"></textarea></div>
@@ -17247,7 +17248,8 @@ async function ecGenerateAdmitCards(){
 
   const paidTillMonth=$('ecAdmitPaidTill')?.value||''
   const maxPrevBal=$('ecAdmitMaxPrevBal')?.value
-  const hasFilter=!!(paidTillMonth||maxPrevBal!=='')
+  const lastPayAfter=$('ecAdmitLastPayAfter')?.value||''
+  const hasFilter=!!(paidTillMonth||maxPrevBal!==''||lastPayAfter)
   const maxPB=maxPrevBal!==''?parseFloat(maxPrevBal):Infinity
 
   // Sort selected classes by sort_order
@@ -17416,6 +17418,17 @@ async function ecGenerateAdmitCards(){
     }
   })
 
+  // ── Fetch last payment date per family ──
+  const familyLastPay={} // family_code -> Date string (YYYY-MM-DD)
+  if(familyCodes.length){
+    const{data:payRows}=await sb.from('payments').select('family_code,paid_at').eq('session_id',SESS.session_id).in('family_code',familyCodes).order('paid_at',{ascending:false})
+    ;(payRows||[]).forEach(r=>{
+      if(r.family_code&&r.paid_at&&!familyLastPay[r.family_code]){
+        familyLastPay[r.family_code]=r.paid_at.slice(0,10)
+      }
+    })
+  }
+
   // ── Fee eligibility check ──
   let eligibleEids=new Set(eids)
   let feeReasons={}
@@ -17455,6 +17468,16 @@ async function ecGenerateAdmitCards(){
         if(pb>maxPB){
           eligibleEids.delete(s.enrollment_id)
           if(!feeReasons[s.enrollment_id]) feeReasons[s.enrollment_id]='Previous balance ₹'+Math.round(pb)
+        }
+      })
+    }
+    if(lastPayAfter){
+      students.forEach(s=>{
+        const fc=stuFamilyCode[s.enrollment_id]
+        const lastPay=fc?familyLastPay[fc]:null
+        if(!lastPay||lastPay<lastPayAfter){
+          eligibleEids.delete(s.enrollment_id)
+          if(!feeReasons[s.enrollment_id]) feeReasons[s.enrollment_id]=lastPay?'Last payment on '+lastPay:'No payment found'
         }
       })
     }
@@ -17504,7 +17527,8 @@ async function ecGenerateAdmitCards(){
       wasGenerated:genSet.has(s.enrollment_id),
       pendingMonths:stuPendingMonths[s.enrollment_id]||[],
       familyPrevBal:stuFamilyPB[s.enrollment_id]||0,
-      familyCode:stuFamilyCode[s.enrollment_id]||''
+      familyCode:stuFamilyCode[s.enrollment_id]||'',
+      lastPaymentDate:familyLastPay[stuFamilyCode[s.enrollment_id]]||null
     }
   })
 
@@ -17631,7 +17655,9 @@ function ecAdmitRenderSelected(){
     const pendingText=pm.length?pm.length+' month'+(pm.length>1?'s':'')+' ('+pm.join(', ')+')':'Nil'
     const pbAmt=c?.familyPrevBal||0
     const pbText=pbAmt>0?'₹'+pbAmt.toLocaleString('en-IN'):'Nil'
-    b+='<div class="ab-dues"><table><thead><tr><th style="width:55%">Pending Fees</th><th>Previous Balance</th></tr></thead><tbody><tr><td>'+pendingText+'</td><td>'+pbText+'</td></tr></tbody></table></div>'
+    const lpd=c?.lastPaymentDate
+    const lpdText=lpd?new Date(lpd+'T00:00:00').toLocaleDateString('en-IN',{day:'2-digit',month:'short',year:'numeric'}):'No payment'
+    b+='<div class="ab-dues"><table><thead><tr><th>Pending Fees</th><th>Previous Balance</th><th>Last Payment</th></tr></thead><tbody><tr><td>'+pendingText+'</td><td>'+pbText+'</td><td>'+lpdText+'</td></tr></tbody></table></div>'
     if(instrLines.length){
       b+='<div class="ab-instr"><div class="ab-instr-title">Instructions</div><ul>'
       instrLines.forEach(l=>{b+='<li>'+esc(l).replace(/\*([^*]+)\*/g,'<b>$1</b>')+'</li>'})
