@@ -2539,7 +2539,7 @@ tbody tr:hover td{background:var(--lav-50)}
         <div class="page-head"><div><h2>Admit Cards</h2><p>Generate &amp; print student admit cards</p></div></div>
         <div class="card" style="margin-bottom:18px">
           <div class="form-row" style="margin-bottom:12px;align-items:flex-end">
-            <div class="fg" style="max-width:200px"><label>Class</label><select id="ecAdmitClass" onchange="ecOnAdmitClassChange()"><option value="">— Select Class —</option></select></div>
+            <div class="fg" style="max-width:260px;position:relative"><label>Classes</label><div id="ecAdmitClassPicker" style="font-size:13px;padding:7px 10px;border:1.5px solid var(--line);border-radius:var(--radius-sm);cursor:pointer;min-height:36px;display:flex;align-items:center;gap:4px;flex-wrap:wrap;background:var(--surface)" onclick="ecToggleClassPicker()"><span id="ecAdmitClassLabel" style="color:var(--ink-soft)">— Select Classes —</span></div><div id="ecAdmitClassDropdown" style="display:none;position:absolute;top:100%;left:0;right:0;z-index:50;background:var(--surface);border:1.5px solid var(--line);border-radius:var(--radius-sm);box-shadow:0 4px 12px rgba(0,0,0,0.12);max-height:240px;overflow-y:auto;padding:4px"></div></div>
             <div class="fg" style="max-width:160px"><label>Section</label><select id="ecAdmitSection"><option value="">All Sections</option></select></div>
             <button class="btn btn-dark btn-sm" style="margin-bottom:1px" onclick="ecGenerateAdmitCards()">Generate</button>
             <button class="btn btn-soft btn-sm" style="margin-bottom:1px" onclick="ecPrintAdmitCards()"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg> Print</button>
@@ -17166,15 +17166,44 @@ const AC_MONTHS=['April','May','June','July','Aug','Sep','Oct','Nov','Dec','Jan'
 let _ecAdmitLastStudents=[] // last generated student list with card data
 let _ecAdmitLastCards=[] // last generated card objects
 function ecPopulateAdmitClasses(){
-  const sel=$('ecAdmitClass')
-  sel.innerHTML='<option value="">— Select Class —</option><option value="__ALL__">All Classes</option>'+(ALL_CLASSES||[]).filter(c=>c.is_active).map(c=>'<option value="'+c.class_id+'">'+esc(c.name)+'</option>').join('')
+  const dd=$('ecAdmitClassDropdown')
+  const sorted=(ALL_CLASSES||[]).filter(c=>c.is_active).sort((a,b)=>(a.sort_order||0)-(b.sort_order||0))
+  dd.innerHTML=sorted.map(c=>'<label style="display:flex;align-items:center;gap:6px;padding:5px 8px;cursor:pointer;font-size:12.5px;border-radius:4px" onmouseenter="this.style.background=\'var(--hover)\';" onmouseleave="this.style.background=\'transparent\';"><input type="checkbox" value="'+c.class_id+'" class="ec-admit-cls-cb" onchange="ecOnAdmitClassCheck()" style="width:15px;height:15px;accent-color:var(--indigo)"> '+esc(c.name)+'</label>').join('')
 }
-async function ecOnAdmitClassChange(){
-  const classId=$('ecAdmitClass').value
+function ecToggleClassPicker(){
+  const dd=$('ecAdmitClassDropdown')
+  dd.style.display=dd.style.display==='none'?'block':'none'
+  if(dd.style.display==='block'){
+    const close=e=>{if(!dd.contains(e.target)&&!$('ecAdmitClassPicker').contains(e.target)){dd.style.display='none';document.removeEventListener('click',close)}}
+    setTimeout(()=>document.addEventListener('click',close),0)
+  }
+}
+function _ecGetSelectedClassIds(){
+  return[...document.querySelectorAll('.ec-admit-cls-cb:checked')].map(cb=>cb.value)
+}
+function ecOnAdmitClassCheck(){
+  const ids=_ecGetSelectedClassIds()
+  const label=$('ecAdmitClassLabel')
+  if(!ids.length){
+    label.textContent='— Select Classes —'
+    label.style.color='var(--ink-soft)'
+  }else{
+    const names=ids.map(id=>{const c=(ALL_CLASSES||[]).find(x=>x.class_id===id);return c?c.name:''}).filter(Boolean)
+    label.textContent=names.join(', ')
+    label.style.color='var(--ink)'
+  }
+  // Update section dropdown — only show sections when exactly 1 class selected
   const secSel=$('ecAdmitSection')
   secSel.innerHTML='<option value="">All Sections</option>'
-  if(!classId||classId==='__ALL__'){secSel.disabled=classId==='__ALL__';return}
-  secSel.disabled=false
+  if(ids.length===1){
+    secSel.disabled=false
+    ecLoadAdmitSections(ids[0])
+  }else{
+    secSel.disabled=ids.length>1
+  }
+}
+async function ecLoadAdmitSections(classId){
+  const secSel=$('ecAdmitSection')
   if(!_ecAdmitSections[classId]){
     const{data}=await sb.from('class_sections').select('section_id,name').eq('class_id',classId).eq('session_id',SESS.session_id).eq('is_active',true).order('name')
     _ecAdmitSections[classId]=data||[]
@@ -17196,12 +17225,12 @@ function ecResolveSubject(rawSubj,studentSubjectIds){
 }
 async function ecGenerateAdmitCards(){
   const assessId=$('ecAssess').value
-  const rawClassId=$('ecAdmitClass').value
+  const selectedClassIds=_ecGetSelectedClassIds()
   const secId=$('ecAdmitSection').value
   const el=$('ecAdmitBody')
   const panel=$('ecAdmitStudentPanel')
   if(!assessId){toast('Select an assessment first','error');return}
-  if(!rawClassId){toast('Select a class','error');return}
+  if(!selectedClassIds.length){toast('Select at least one class','error');return}
   el.innerHTML='<div class="loading-row"><div class="spinner"></div></div>'
   panel.style.display='none'
 
@@ -17210,8 +17239,8 @@ async function ecGenerateAdmitCards(){
   const hasFilter=!!(paidTillMonth||maxPrevBal!=='')
   const maxPB=maxPrevBal!==''?parseFloat(maxPrevBal):Infinity
 
-  // Determine which classes to generate for (sorted by sort_order for All Classes)
-  const classIds=rawClassId==='__ALL__'?(ALL_CLASSES||[]).filter(c=>c.is_active).sort((a,b)=>(a.sort_order||0)-(b.sort_order||0)).map(c=>c.class_id):[rawClassId]
+  // Sort selected classes by sort_order
+  const classIds=(ALL_CLASSES||[]).filter(c=>selectedClassIds.includes(c.class_id)).sort((a,b)=>(a.sort_order||0)-(b.sort_order||0)).map(c=>c.class_id)
   let allStudentsAcrossClasses=[]
 
   for(const classId of classIds){
@@ -17500,7 +17529,7 @@ async function ecGenerateAdmitCards(){
   ph+='<button class="btn btn-soft btn-xs" onclick="ecAdmitSelectAll(false)">Deselect All</button>'
   ph+='<button class="btn btn-dark btn-sm" onclick="ecAdmitRenderSelected()">Generate Selected</button>'
   ph+='</div></div>'
-  const isMultiClass=rawClassId==='__ALL__'
+  const isMultiClass=classIds.length>1
   ph+='<div style="max-height:'+(isMultiClass?'500':'300')+'px;overflow-y:auto;padding:4px">'
   let lastClsSec=''
   allStudentData.forEach(s=>{
@@ -17630,15 +17659,15 @@ function ecPrintAdmitCards(){
   if(!$('ecAdmitBody').innerHTML.trim()){toast('Generate admit cards first','error');return}
   const assessId=$('ecAssess').value
   const assessName=($('ecAssess').selectedOptions[0]?.text)||'Exam'
-  const rawClassId=$('ecAdmitClass').value
-  const className=rawClassId==='__ALL__'?'AllClasses':($('ecAdmitClass').selectedOptions[0]?.text)||'Class'
+  const selIds=_ecGetSelectedClassIds()
+  const className=selIds.length===1?((ALL_CLASSES||[]).find(c=>c.class_id===selIds[0])?.name||'Class'):(selIds.length+'_Classes')
   document.title=assessName+'_'+className+'_AdmitCards'
 
   // Mark printed students as generated — per classId
   if(assessId&&_ecAdmitLastCards.length){
     const byClass={}
     _ecAdmitLastCards.forEach(c=>{
-      const cid=c.classId||rawClassId
+      const cid=c.classId||selIds[0]||''
       if(!byClass[cid])byClass[cid]=[]
       byClass[cid].push(c.eid)
     })
@@ -17664,7 +17693,7 @@ function ecPrintAdmitCards(){
     // Refresh panel to show updated "Printed" tags
     if(_ecAdmitLastStudents.length){
       _ecAdmitLastStudents.forEach(s=>{
-        const genKey='ac_gen_'+(assessId)+'_'+(s.classId||rawClassId)
+        const genKey='ac_gen_'+(assessId)+'_'+(s.classId||'')
         let genSet
         try{genSet=new Set(JSON.parse(localStorage.getItem(genKey)||'[]'))}catch(e){genSet=new Set()}
         s.wasGenerated=genSet.has(s.eid)
