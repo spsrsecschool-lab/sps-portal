@@ -2988,7 +2988,7 @@ async function loadDues(){
   // portal does).
   const myFamilyCodes=[...new Set(CLASS_STUDENTS.map(s=>s.family_code||s.students?.family_code).filter(Boolean))]
 
-  const[{data:fmAll},{data:clsRows},{data:famEnr},{data:bundles},{data:allocs},{data:wv},{data:pb}]=await Promise.all([
+  const[{data:fmAll},{data:clsRows},{data:famEnr},{data:bundles},{data:allocs},{data:wv},{data:pb},{data:famPayRows}]=await Promise.all([
     sb.from('fee_master').select('*').eq('session_id',sid),
     sb.from('classes').select('class_id,name,sort_order').order('sort_order'),
     myFamilyCodes.length
@@ -3000,14 +3000,15 @@ async function loadDues(){
     sb.from('payments').select('payment_id,session_id,family_code,paid_at').eq('session_id',sid),
     sb.from('payment_allocations').select('payment_id,enrollment_id,head,amount').in('enrollment_id',eids),
     sb.from('fee_waivers').select('enrollment_id,head,amount').in('enrollment_id',eids),
-    sb.from('previous_balances').select('enrollment_id,amount').in('enrollment_id',eids)
+    sb.from('previous_balances').select('enrollment_id,amount').in('enrollment_id',eids),
+    myFamilyCodes.length
+      ? sb.from('payments').select('family_code,paid_at').in('family_code',myFamilyCodes).order('paid_at',{ascending:false})
+      : Promise.resolve({data:[]})
   ])
 
   const bundleById={}; (bundles||[]).forEach(b=>{bundleById[b.payment_id]=b})
   const pbMap={}; (pb||[]).forEach(r=>{pbMap[r.enrollment_id]=+r.amount||0})
-  const stuLastPay={};(allocs||[]).forEach(a=>{const b=bundleById[a.payment_id];if(!b||!b.paid_at)return;if(!stuLastPay[a.enrollment_id]||b.paid_at>stuLastPay[a.enrollment_id])stuLastPay[a.enrollment_id]=b.paid_at})
-  const familyLastPay={};CLASS_STUDENTS.forEach(s=>{const fc=s.family_code||s.students?.family_code;if(!fc)return;const d=stuLastPay[s.enrollment_id];if(d&&(!familyLastPay[fc]||d>familyLastPay[fc]))familyLastPay[fc]=d})
-  ;(bundles||[]).forEach(b=>{if(b.family_code&&b.paid_at&&(!familyLastPay[b.family_code]||b.paid_at>familyLastPay[b.family_code]))familyLastPay[b.family_code]=b.paid_at})
+  const familyLastPay={};(famPayRows||[]).forEach(r=>{if(r.family_code&&r.paid_at&&!familyLastPay[r.family_code])familyLastPay[r.family_code]=r.paid_at})
 
   // Class order for sibling 'youngest' determination.
   const clsOrder={}; (clsRows||[]).forEach((c,i)=>{clsOrder[c.class_id]=c.sort_order!=null?c.sort_order:i})
