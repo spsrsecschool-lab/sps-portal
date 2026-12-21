@@ -2997,7 +2997,7 @@ async function loadDues(){
           .eq('session_id',sid).eq('status','active').eq('relieved',false)
           .in('students.family_code',myFamilyCodes)
       : Promise.resolve({data:[]}),
-    sb.from('payments').select('payment_id,session_id').eq('session_id',sid),
+    sb.from('payments').select('payment_id,session_id,family_code,paid_at').eq('session_id',sid),
     sb.from('payment_allocations').select('payment_id,enrollment_id,head,amount').in('enrollment_id',eids),
     sb.from('fee_waivers').select('enrollment_id,head,amount').in('enrollment_id',eids),
     sb.from('previous_balances').select('enrollment_id,amount').in('enrollment_id',eids)
@@ -3005,6 +3005,7 @@ async function loadDues(){
 
   const bundleById={}; (bundles||[]).forEach(b=>{bundleById[b.payment_id]=b})
   const pbMap={}; (pb||[]).forEach(r=>{pbMap[r.enrollment_id]=+r.amount||0})
+  const familyLastPay={};(bundles||[]).forEach(b=>{if(b.family_code&&b.paid_at&&(!familyLastPay[b.family_code]||b.paid_at>familyLastPay[b.family_code]))familyLastPay[b.family_code]=b.paid_at})
 
   // Class order for sibling 'youngest' determination.
   const clsOrder={}; (clsRows||[]).forEach((c,i)=>{clsOrder[c.class_id]=c.sort_order!=null?c.sort_order:i})
@@ -3089,6 +3090,9 @@ async function loadDues(){
     let tuitionText
     if(!pending.length){tuitionText='<span style="color:var(--grn);font-weight:700">Paid</span>'}
     else{totalPending++;tuitionText='<span style="color:#C0392B;font-weight:700">'+pending.length+' month'+(pending.length>1?'s':'')+' pending</span> <span style="font-size:10px;color:var(--ink-faint)">('+pending.join(', ')+')</span>'}
+    const fc=s.family_code||s.students?.family_code
+    const lpd=fc?familyLastPay[fc]:null
+    const lpdText=lpd?'<span style="font-size:11.5px;white-space:nowrap">'+new Date(lpd).toLocaleDateString('en-IN',{day:'numeric',month:'short'})+'</span>':'<span style="color:var(--ink-faint);font-size:11px">—</span>'
     const ph=s.students?.phone||''
     const callBtn=ph?'<a href="tel:'+esc(ph)+'" style="display:inline-flex;align-items:center;gap:3px;padding:3px 8px;border-radius:6px;background:var(--grn-100);color:var(--grn);font-size:11px;font-weight:600;text-decoration:none;white-space:nowrap" title="'+esc(ph)+'">📞 Call</a>':'<span style="color:var(--ink-faint);font-size:11px">—</span>'
     return '<tr>'
@@ -3096,6 +3100,7 @@ async function loadDues(){
       +'<td style="font-weight:600">'+esc(s.students?.full_name||'?')+'</td>'
       +'<td style="text-align:center">'+pbText+'</td>'
       +'<td>'+tuitionText+'</td>'
+      +'<td style="text-align:center">'+lpdText+'</td>'
       +'<td style="text-align:center">'+callBtn+'</td>'
       +'</tr>'
   }).join('')
@@ -3107,7 +3112,7 @@ async function loadDues(){
     +'</div>'
     +'<div style="font-size:11.5px;color:var(--ink-faint);margin-bottom:10px">Prev balance shown on eldest sibling only. Tuition status up to current month.</div>'
     +'<div class="card" style="overflow-x:auto;padding:0"><table class="dues-tbl" style="border-collapse:collapse;width:100%"><thead><tr>'
-    +'<th>S.No</th><th>Student Name</th><th style="text-align:center">Prev Bal</th><th>Tuition</th><th style="text-align:center">Call</th>'
+    +'<th>S.No</th><th>Student Name</th><th style="text-align:center">Prev Bal</th><th>Tuition</th><th style="text-align:center">Last Paid</th><th style="text-align:center">Call</th>'
     +'</tr></thead><tbody>'+rows+'</tbody></table></div>'
 }
 
