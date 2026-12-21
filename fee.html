@@ -280,6 +280,7 @@
           <button class="mode-btn active" id="btnModeManual" onclick="switchCounterMode('manual')">Manual Entry</button>
           <button class="mode-btn" id="btnModeAuto" onclick="switchCounterMode('auto')">Auto-Allocate (Family Waterfall)</button>
           <button class="mode-btn" id="btnModeExtra" onclick="switchCounterMode('extra')">Exam / Misc Fees</button>
+          <button class="mode-btn" id="btnModeCharge" onclick="switchCounterMode('charge')">Add Charges</button>
         </div>
         <div id="manualAllocGrid" style="display:none;flex-direction:column;gap:8px;margin-bottom:16px;"></div>
         <div id="autoAllocContainer" style="display:none;margin-bottom:16px;">
@@ -304,6 +305,21 @@
           <div id="autoAllocPreview" style="margin-top:12px;background:rgba(79,142,247,.08);padding:12px;border-radius:8px;border:1px solid rgba(79,142,247,.2);display:none;"></div>
         </div>
         <div id="extraFeesContainer" style="display:none;margin-bottom:16px;"></div>
+        <div id="addChargeContainer" style="display:none;margin-bottom:16px;">
+          <div style="background:rgba(231,76,60,.06);border:1px solid rgba(231,76,60,.2);border-radius:8px;padding:14px;">
+            <div style="font-size:13px;font-weight:600;color:var(--red);margin-bottom:10px;">Add Charge to Family Prev Balance</div>
+            <div class="form-row" style="margin-bottom:10px;">
+              <div class="form-group" style="max-width:200px"><label>Charge Amount (₹)</label><input type="number" inputmode="decimal" id="charge_amount" placeholder="e.g. 500" min="0" style="font-family:var(--mono);font-size:16px;border-color:var(--red)"></div>
+              <div class="form-group" style="max-width:200px"><label>Charge Date</label><input type="date" id="charge_date" style="border-color:var(--red)"></div>
+              <div class="form-group"><label>Remarks</label><input type="text" id="charge_remarks" placeholder="e.g. uniform, books, fine, transport" style="border-color:var(--red)"></div>
+            </div>
+            <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+              <button class="btn" style="background:var(--red);color:#fff;" onclick="submitAddCharge()">+ Add Charge</button>
+              <span id="charge_status" style="font-size:12px;color:var(--muted)"></span>
+            </div>
+            <div id="charge_history" style="margin-top:12px;"></div>
+          </div>
+        </div>
         <div class="lock-bar unmatched" id="lockBar">
           <span class="lk-total" id="lk_total">Total: ₹0</span>
           <span class="lk-status unmatched" id="lk_status">Enter amounts above</span>
@@ -1085,6 +1101,54 @@ async function cleanupBundlePrevBalance(bID){
 }
 
 // ══════════════════════════════════════════════
+//  ADD CHARGES  (increase family prev balance)
+// ══════════════════════════════════════════════
+async function submitAddCharge(){
+  if(!activeFamilyCode||!activeSiblings.length){toast('No family selected','error');return;}
+  const amt=parseFloat($('charge_amount').value);
+  if(!amt||amt<=0){toast('Enter a valid charge amount','error');return;}
+  const dt=$('charge_date').value||today();
+  const remarks=$('charge_remarks').value.trim()||'Added charge';
+  const eldest=getEldestOfFamily(activeFamilyCode)||activeSiblings[0];
+  const eid=eldest.enrollment_id;
+  const curBal=parseFloat(eldest.prevBalance||0);
+  const newBal=Math.round((curBal+amt)*100)/100;
+  try{
+    await setPrevBalance(eid,newBal);
+    await addLedgerEntry(eid,dt,remarks,amt,null);
+    toast(`Charge of ${fmtINR(amt)} added to Family ${activeFamilyCode}`,'success');
+    $('charge_amount').value='';
+    $('charge_remarks').value='';
+    $('charge_status').innerHTML=`<span style="color:var(--green)">✓ Added ${fmtINR(amt)} — New balance: ${fmtINR(newBal)}</span>`;
+    renderChargeHistory();
+    refreshFamilyDues();
+  }catch(e){
+    toast('Failed to add charge: '+e.message,'error');
+  }
+}
+
+function renderChargeHistory(){
+  const el=$('charge_history');
+  if(!el||!activeSiblings.length)return;
+  const allLedger=[];
+  activeSiblings.forEach(stu=>{
+    (stu.prevBalanceLedger||[]).forEach(e=>allLedger.push({...e,stuName:stu.name}));
+  });
+  allLedger.sort((a,b)=>(b.created_at||b.entry_date||'').localeCompare(a.created_at||a.entry_date||''));
+  if(!allLedger.length){el.innerHTML='<div style="font-size:11px;color:var(--muted);margin-top:6px;">No charges/adjustments recorded yet.</div>';return;}
+  let html='<div style="font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin-bottom:4px;">Recent Charges & Adjustments</div>';
+  allLedger.slice(0,10).forEach(e=>{
+    const d=e.entry_date||'—';
+    const a=+e.amount||0;
+    html+=`<div style="display:flex;justify-content:space-between;padding:3px 0;border-bottom:1px dashed rgba(255,255,255,.06);font-size:11px;">
+      <span><span style="color:var(--muted)">${d}</span> — ${esc(e.source||'')}</span>
+      <span style="color:${a>0?'var(--red)':'var(--green)'};">${a>0?'+':''}${fmtINR(a)}</span>
+    </div>`;
+  });
+  el.innerHTML=html;
+}
+
+// ══════════════════════════════════════════════
 //  DUES COMPUTATION   (keyed on enrollment_id — s_no may be NULL)
 // ══════════════════════════════════════════════
 function siblingsOf(stu){
@@ -1545,11 +1609,14 @@ function switchCounterMode(mode){
   $('btnModeManual').className=mode==='manual'?'mode-btn active':'mode-btn';
   $('btnModeAuto').className=mode==='auto'?'mode-btn active':'mode-btn';
   const be=$('btnModeExtra'); if(be)be.className=mode==='extra'?'mode-btn active':'mode-btn';
+  const bc=$('btnModeCharge'); if(bc)bc.className=mode==='charge'?'mode-btn active':'mode-btn';
   const ec=$('extraFeesContainer');
-  // Reset visibility of all three panels
+  const cc=$('addChargeContainer');
+  // Reset visibility of all panels
   $('manualAllocGrid').style.display='none';
   $('autoAllocContainer').style.display='none';
   if(ec)ec.style.display='none';
+  if(cc)cc.style.display='none';
   if(mode==='manual'){
     buildManualGrid();
     $('manualAllocGrid').style.display='flex';
@@ -1562,12 +1629,26 @@ function switchCounterMode(mode){
     autoAllocPlan=[]; updateFamilyLock();
     prefillTuitionCash();
   }else if(mode==='extra'){
-    // Exam / Misc fees — separate from the allocation engine entirely.
     if(ec)ec.style.display='block';
     refreshExtraFeePays().then(()=>buildExtraFeesPanel());
-    // Also set up auto-refresh every 10s while this tab is active
     clearInterval(window._efAutoRefresh);
     window._efAutoRefresh=setInterval(()=>{if(counterMode==='extra')refreshExtraFeePays().then(()=>buildExtraFeesPanel())},10000);
+  }else if(mode==='charge'){
+    if(cc)cc.style.display='block';
+    $('charge_amount').value='';
+    $('charge_remarks').value='';
+    $('charge_date').value=today();
+    $('charge_status').textContent='';
+    renderChargeHistory();
+    // Hide lock bar in charge mode — not a payment
+    $('lockBar').style.display='none';
+    $('submitPayBtn').style.display='none';
+    $('cancelPayBtn').style.display='none';
+  }
+  if(mode!=='charge'){
+    $('lockBar').style.display='';
+    $('submitPayBtn').style.display='';
+    $('cancelPayBtn').style.display='';
   }
 }
 
