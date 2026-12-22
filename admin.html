@@ -18151,25 +18151,33 @@ async function idcPhDownloadPDF(){
       return (a.roll_no||9999)-(b.roll_no||9999)
     })
   }
+  const schoolName='SHIV PUBLIC SR. SEC. SCHOOL'
+  const sessionYear=SESS?.name||SESS?.session_name||''
   const drawHeader=()=>{
+    doc.setFontSize(9);doc.setFont(undefined,'normal');doc.setTextColor(100)
+    doc.text(schoolName+' | Session: '+sessionYear,mx,my+4)
     doc.setFontSize(14);doc.setFont(undefined,'bold');doc.setTextColor(30)
-    doc.text(headerText,pw/2,my+5,{align:'center'})
-    doc.setDrawColor(80);doc.setLineWidth(0.4);doc.line(mx,my+7,pw-mx,my+7)
+    doc.text(headerText,pw/2,my+12,{align:'center'})
+    doc.setDrawColor(80);doc.setLineWidth(0.4);doc.line(mx,my+14,pw-mx,my+14)
     doc.setFontSize(10);doc.setFont(undefined,'bold');doc.setTextColor(50)
     let x=mx
     colHeaders.concat(['Photo']).forEach((t,i)=>{
       const w=i<cols.length?cols[i]:imgCol
-      doc.text(t,x+2,my+7+hdrH-3);x+=w
+      doc.text(t,x+2,my+14+hdrH-3);x+=w
     })
-    doc.setLineWidth(0.3);doc.line(mx,my+7+hdrH,pw-mx,my+7+hdrH)
+    doc.setLineWidth(0.3);doc.line(mx,my+14+hdrH,pw-mx,my+14+hdrH)
+  }
+  const drawFooter=(pgNum,totalPg)=>{
+    doc.setFontSize(9);doc.setFont(undefined,'normal');doc.setTextColor(140)
+    doc.text('Page '+pgNum+' of '+totalPg,pw/2,ph-4,{align:'center'})
   }
   const loadImg=(url)=>new Promise(r=>{const img=new Image();img.crossOrigin='anonymous';img.onload=()=>r(img);img.onerror=()=>r(null);img.src=url})
   let page=0,y=0
-  const startPage=()=>{if(page>0)doc.addPage();page++;drawHeader();y=my+7+hdrH}
+  const startPage=()=>{if(page>0)doc.addPage();page++;drawHeader();y=my+14+hdrH}
   startPage()
   toast('Generating PDF… this may take a moment','info')
   for(const e of sortedList){
-    if(y+rowH>ph-my){startPage()}
+    if(y+rowH>ph-my-6){startPage()}
     const s=e.students
     doc.setFontSize(10);doc.setFont(undefined,'normal');doc.setTextColor(40)
     let x=mx
@@ -18208,6 +18216,8 @@ async function idcPhDownloadPDF(){
     doc.setDrawColor(210);doc.setLineWidth(0.2);doc.line(mx,y+rowH,pw-mx,y+rowH)
     y+=rowH
   }
+  const totalPg=doc.internal.getNumberOfPages()
+  for(let p=1;p<=totalPg;p++){doc.setPage(p);drawFooter(p,totalPg)}
   const fname=clsName.replace(/\s+/g,'_')+(secName!=='(All Sections)'?secName.replace(/\s+/g,''):'')+'_Photos'
   doc.save(fname+'.pdf')
   toast('PDF downloaded','success')
