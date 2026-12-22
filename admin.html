@@ -17999,7 +17999,7 @@ async function idcPhFetch(){
   if(!cls){_phAll=[];_phFiltered=[];$('idcPhGrid').innerHTML='<div style="color:var(--ink-faint);font-size:13px;padding:20px;text-align:center">Select a class to view student photos.</div>';$('idcPhStats').textContent='';$('idcPhPager').innerHTML='';if(dlBtn)dlBtn.style.display='none';return}
   $('idcPhGrid').innerHTML='<div class="loading-row"><div class="spinner"></div></div>'
   const sec=$('idcPhSection').value
-  let q=sb.from('student_enrollments').select('enrollment_id,roll_no,s_no,section_id,students(student_id,full_name,father_name,address,photo_url),classes(name),class_sections(name)').eq('session_id',SESS?.session_id||'').eq('class_id',cls).eq('status','active').eq('relieved',false).order('s_no')
+  let q=sb.from('student_enrollments').select('enrollment_id,roll_no,s_no,section_id,students(student_id,full_name,father_name,address,photo_url,admission_number),classes(name),class_sections(name)').eq('session_id',SESS?.session_id||'').eq('class_id',cls).eq('status','active').eq('relieved',false).order('s_no')
   if(sec&&sec!=='all')q=q.eq('section_id',sec)
   const{data,error}=await q.limit(2000)
   if(error){$('idcPhGrid').innerHTML='<div style="color:var(--red);padding:16px">'+esc(error.message)+'</div>';return}
@@ -18135,8 +18135,8 @@ async function idcPhDownloadPDF(){
   const isAllSec=!secVal||secVal==='all'
   const secName=isAllSec?'(All Sections)':(' - '+($('idcPhSection').selectedOptions[0]?.text||''))
   const headerText='Class '+clsName+' '+secName+' — Student Photos'
-  const cols=isAllSec?[18,22,40,40,46]:[18,44,44,56]
-  const colHeaders=isAllSec?['Roll','Class','Name','Father\'s Name','Address']:['Roll','Name','Father\'s Name','Address']
+  const cols=isAllSec?[18,22,22,36,36,40]:[18,22,40,40,46]
+  const colHeaders=isAllSec?['Roll','Class','St. ID','Name','Father\'s Name','Address']:['Roll','St. ID','Name','Father\'s Name','Address']
   const imgCol=cw-cols.reduce((s,c)=>s+c,0)
   const rowH=32,hdrH=10
   const sortedList=[..._phFiltered]
@@ -18178,12 +18178,13 @@ async function idcPhDownloadPDF(){
       const clsSec=(e.classes?.name||'')+(e.class_sections?.name?'-'+e.class_sections.name:'')
       doc.text(clsSec.substring(0,12),x+2,y+10);x+=cols[1]
     }
+    doc.text(String(s.admission_number||'—'),x+2,y+10);x+=cols[isAllSec?2:1]
     doc.setFont(undefined,'bold')
-    const nameMax=isAllSec?22:26
-    doc.text((s.full_name||'—').substring(0,nameMax),x+2,y+10);x+=cols[isAllSec?2:1]
+    const nameMax=isAllSec?20:24
+    doc.text((s.full_name||'—').substring(0,nameMax),x+2,y+10);x+=cols[isAllSec?3:2]
     doc.setFont(undefined,'normal')
-    doc.text((s.father_name||'—').substring(0,nameMax),x+2,y+10);x+=cols[isAllSec?3:2]
-    const addrCol=cols[isAllSec?4:3]
+    doc.text((s.father_name||'—').substring(0,nameMax),x+2,y+10);x+=cols[isAllSec?4:3]
+    const addrCol=cols[isAllSec?5:4]
     const addr=(s.address||'').trim()
     if(addr){
       doc.setFontSize(9)
