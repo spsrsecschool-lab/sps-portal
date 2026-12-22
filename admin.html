@@ -18131,19 +18131,34 @@ async function idcPhDownloadPDF(){
   const pw=210,ph=297,mx=6,my=6
   const cw=pw-2*mx
   const clsName=$('idcPhClass').selectedOptions[0]?.text||''
-  const secName=$('idcPhSection').value!=='all'?(' - '+($('idcPhSection').selectedOptions[0]?.text||'')):'(All Sections)'
+  const secVal=$('idcPhSection').value
+  const isAllSec=!secVal||secVal==='all'
+  const secName=isAllSec?'(All Sections)':(' - '+($('idcPhSection').selectedOptions[0]?.text||''))
   const headerText='Class '+clsName+' '+secName+' — Student Photos'
-  const cols=[18,44,44,56]
+  const cols=isAllSec?[18,22,40,40,46]:[18,44,44,56]
+  const colHeaders=isAllSec?['Roll','Class','Name','Father\'s Name','Address']:['Roll','Name','Father\'s Name','Address']
   const imgCol=cw-cols.reduce((s,c)=>s+c,0)
   const rowH=32,hdrH=10
+  const sortedList=[..._phFiltered]
+  if(isAllSec){
+    const clsOrder=ALL_CLASSES.filter(c=>c.is_active).map(c=>c.name)
+    sortedList.sort((a,b)=>{
+      const ca=a.classes?.name||'',cb=b.classes?.name||''
+      const sa=a.class_sections?.name||'',sb=b.class_sections?.name||''
+      const ci=clsOrder.indexOf(ca),cj=clsOrder.indexOf(cb)
+      if(ci!==cj)return ci-cj
+      if(sa!==sb)return sa.localeCompare(sb)
+      return (a.roll_no||9999)-(b.roll_no||9999)
+    })
+  }
   const drawHeader=()=>{
     doc.setFontSize(14);doc.setFont(undefined,'bold');doc.setTextColor(30)
     doc.text(headerText,pw/2,my+5,{align:'center'})
     doc.setDrawColor(80);doc.setLineWidth(0.4);doc.line(mx,my+7,pw-mx,my+7)
     doc.setFontSize(10);doc.setFont(undefined,'bold');doc.setTextColor(50)
     let x=mx
-    ;['Roll','Name','Father\'s Name','Address','Photo'].forEach((t,i)=>{
-      const w=i<4?cols[i]:imgCol
+    colHeaders.concat(['Photo']).forEach((t,i)=>{
+      const w=i<cols.length?cols[i]:imgCol
       doc.text(t,x+2,my+7+hdrH-3);x+=w
     })
     doc.setLineWidth(0.3);doc.line(mx,my+7+hdrH,pw-mx,my+7+hdrH)
@@ -18153,23 +18168,29 @@ async function idcPhDownloadPDF(){
   const startPage=()=>{if(page>0)doc.addPage();page++;drawHeader();y=my+7+hdrH}
   startPage()
   toast('Generating PDF… this may take a moment','info')
-  for(const e of _phFiltered){
+  for(const e of sortedList){
     if(y+rowH>ph-my){startPage()}
     const s=e.students
     doc.setFontSize(10);doc.setFont(undefined,'normal');doc.setTextColor(40)
     let x=mx
     doc.text(String(e.roll_no||'—'),x+2,y+10);x+=cols[0]
+    if(isAllSec){
+      const clsSec=(e.classes?.name||'')+(e.class_sections?.name?'-'+e.class_sections.name:'')
+      doc.text(clsSec.substring(0,12),x+2,y+10);x+=cols[1]
+    }
     doc.setFont(undefined,'bold')
-    doc.text((s.full_name||'—').substring(0,26),x+2,y+10);x+=cols[1]
+    const nameMax=isAllSec?22:26
+    doc.text((s.full_name||'—').substring(0,nameMax),x+2,y+10);x+=cols[isAllSec?2:1]
     doc.setFont(undefined,'normal')
-    doc.text((s.father_name||'—').substring(0,26),x+2,y+10);x+=cols[2]
+    doc.text((s.father_name||'—').substring(0,nameMax),x+2,y+10);x+=cols[isAllSec?3:2]
+    const addrCol=cols[isAllSec?4:3]
     const addr=(s.address||'').trim()
     if(addr){
       doc.setFontSize(9)
-      const lines=doc.splitTextToSize(addr,cols[3]-4)
+      const lines=doc.splitTextToSize(addr,addrCol-4)
       doc.text(lines.slice(0,3),x+2,y+9)
     }else{doc.setTextColor(180);doc.text('—',x+2,y+10);doc.setTextColor(40)}
-    x+=cols[3]
+    x+=addrCol
     if(s.photo_url){
       try{
         const img=await loadImg(R2.url(s.photo_url))
