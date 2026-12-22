@@ -500,6 +500,11 @@ tbody tr:nth-child(n+4){animation-delay:.08s}
     <!-- MANAGE MY CLASS -->
     <div class="page" id="page-myclass">
       <div class="page-head"><div><h2>Manage My Class</h2><p id="myClassSub">Students in your section</p></div></div>
+      <div class="tab-row" style="margin-bottom:12px">
+        <button class="tab-btn active" onclick="switchMcTab('list',this)">Students</button>
+        <button class="tab-btn" onclick="switchMcTab('notes',this);loadCtNotes()">Notes & Affidavit</button>
+      </div>
+      <div id="mcTab-list">
       <div class="card" style="margin-bottom:16px">
         <div class="form-row" style="margin-bottom:0">
           <div class="fg"><label>Search</label><input id="cls_search" placeholder="Name, roll no., father's name…" oninput="filterClassList()"></div>
@@ -513,6 +518,10 @@ tbody tr:nth-child(n+4){animation-delay:.08s}
         </div>
       </div>
       <div id="classListWrap"><div style="text-align:center;padding:30px;color:var(--ink-faint)">Loading…</div></div>
+      </div>
+      <div id="mcTab-notes" style="display:none">
+        <div id="ctNotesBody"><div class="loading-row"><div class="spinner"></div></div></div>
+      </div>
     </div>
 
     <!-- ROLL NUMBERS -->
@@ -2008,6 +2017,38 @@ async function loadMyClass(){
   renderClassList(CLASS_STUDENTS)
 }
 
+function switchMcTab(tab,btn){
+  document.querySelectorAll('[id^="mcTab-"]').forEach(d=>d.style.display='none')
+  const el=document.getElementById('mcTab-'+tab);if(el)el.style.display=''
+  if(btn){btn.parentElement.querySelectorAll('.tab-btn').forEach(b=>b.classList.remove('active'));btn.classList.add('active')}
+}
+async function loadCtNotes(){
+  const $body=$('ctNotesBody');if(!$body)return
+  $body.innerHTML='<div class="loading-row"><div class="spinner"></div></div>'
+  if(!MY_CLASS||!MY_SECTION||!SESS)return
+  const{data:enr}=await sb.from('student_enrollments').select('enrollment_id,roll_no,students(student_id,full_name,father_name,phone,notes,admin_notes,affidavit_required,profile_locked)').eq('class_id',MY_CLASS).eq('section_id',MY_SECTION).eq('session_id',SESS.session_id).eq('status','active').order('roll_no')
+  const rows=(enr||[]).filter(e=>{
+    const s=e.students||{}
+    return (s.notes&&s.notes.trim())||(s.admin_notes&&s.admin_notes.trim())||s.affidavit_required
+  })
+  if(!rows.length){$body.innerHTML='<div style="text-align:center;padding:40px;color:var(--ink-faint)">No students with notes or affidavit requirements.</div>';return}
+  let html='<div class="card"><div class="table-wrap"><table><thead><tr><th>Roll</th><th>Student</th><th>Father</th><th>Notes</th><th>Affidavit</th><th>Call</th></tr></thead><tbody>'
+  rows.forEach(e=>{
+    const s=e.students||{}
+    let notesHtml=''
+    if(s.notes)notesHtml+='<div style="font-size:11.5px;color:#713F12;background:#FEF9C3;padding:4px 8px;border-radius:4px;margin-bottom:3px"><strong style="font-size:9.5px;text-transform:uppercase">Teacher</strong><br>'+esc(s.notes)+'</div>'
+    if(s.admin_notes)notesHtml+='<div style="font-size:11.5px;color:#1E3A5F;background:#DBEAFE;padding:4px 8px;border-radius:4px"><strong style="font-size:9.5px;text-transform:uppercase">Admin</strong><br>'+esc(s.admin_notes)+'</div>'
+    const affBadge=s.affidavit_required
+      ?'<span style="background:#FEE2E2;color:#991B1B;font-size:10px;font-weight:700;padding:2px 8px;border-radius:999px">Required</span>'
+      +(s.profile_locked?'<br><span style="background:#E0E7FF;color:#3730A3;font-size:9px;font-weight:600;padding:1px 6px;border-radius:999px;margin-top:2px;display:inline-block">Locked</span>':'')
+      :'<span style="color:var(--ink-faint);font-size:11px">—</span>'
+    const phone=s.phone||''
+    const callBtn=phone?'<a href="tel:'+esc(phone)+'" style="display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--indigo);text-decoration:none;font-weight:600"><svg viewBox="0 0 24 24" style="width:14px;height:14px;fill:currentColor"><path d="M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z"/></svg>'+esc(phone)+'</a>':'<span style="color:var(--ink-faint);font-size:11px">—</span>'
+    html+='<tr><td>'+esc(e.roll_no||'—')+'</td><td style="font-weight:600">'+esc(s.full_name||'')+'</td><td>'+esc(s.father_name||'')+'</td><td style="max-width:260px">'+notesHtml+'</td><td style="text-align:center">'+affBadge+'</td><td>'+callBtn+'</td></tr>'
+  })
+  html+='</tbody></table></div></div>'
+  $body.innerHTML=html
+}
 function filterClassList(){
   const q=($('cls_search')?.value||'').toLowerCase()
   const f=$('cls_filter')?.value||'all'
@@ -2059,29 +2100,31 @@ async function viewStudentProfile(eid){
   const inp='width:100%;font-family:var(--font);font-size:13px;padding:9px 12px;border:1.5px solid var(--line);border-radius:var(--radius-sm);outline:none;color:var(--ink);background:var(--lav-50);box-sizing:border-box'
 
   const admLocked = !enr.is_new_admission && !enr.att_from_admission
+  const pLocked = !!s.profile_locked
   const fields=[
-    {k:'full_name',label:'Student Name (as per AADHAR)',val:s.full_name},
-    {k:'father_name',label:'Father\'s Name (as per AADHAR)',val:s.father_name},
-    {k:'mother_name',label:'Mother\'s Name (as per AADHAR)',val:s.mother_name},
+    {k:'full_name',label:'Student Name (as per AADHAR)',val:s.full_name,locked:pLocked},
+    {k:'father_name',label:'Father\'s Name (as per AADHAR)',val:s.father_name,locked:pLocked},
+    {k:'mother_name',label:'Mother\'s Name (as per AADHAR)',val:s.mother_name,locked:pLocked},
     {k:'phone',label:'Phone',val:s.phone},
     {k:'alt_phone',label:'Alt Phone',val:s.alt_phone},
     {k:'aadhar_no',label:'Aadhaar No',val:s.aadhar_no},
     {k:'admission_number',label:'Admission No',val:s.admission_number,locked:true},
     {k:'gender',label:'Gender',val:s.gender,type:'select',options:['','Male','Female']},
     {k:'blood_group',label:'Blood Group',val:s.blood_group,type:'select',options:['','A+','A-','B+','B-','AB+','AB-','O+','O-']},
-    {k:'dob',label:'Date of Birth',val:s.dob,type:'date'},
+    {k:'dob',label:'Date of Birth',val:s.dob,type:'date',locked:pLocked},
     {k:'admission_date',label:'Date of Admission / Joining',val:s.admission_date,type:'date',locked:admLocked},
   ]
 
-  const fieldsHtml=fields.map(f=>
-    '<div style="margin-bottom:12px"><label style="'+lbl+'">'+f.label+'</label>'
+  const fieldsHtml=fields.map(f=>{
+    const lockBadge=(f.locked&&pLocked&&['full_name','father_name','mother_name','dob'].includes(f.k))?' <span style="font-size:9px;color:#991B1B;background:#FEE2E2;padding:1px 6px;border-radius:4px;margin-left:4px">LOCKED — Affidavit</span>':''
+    return '<div style="margin-bottom:12px"><label style="'+lbl+'">'+f.label+lockBadge+'</label>'
     +(f.type==='select'
       ?'<select id="sp_'+f.k+'" '+((canEdit&&!f.locked)?'':' disabled')+' style="'+inp+(f.locked?';background:var(--lav-100);color:var(--ink-soft)':'')+'">'+f.options.map(o=>'<option value="'+esc(o)+'"'+(f.val===o?' selected':'')+'>'+esc(o||'— Select —')+'</option>').join('')+'</select>'
       :'<input id="sp_'+f.k+'" '+(f.type==='date'?'type="date"':'')+' '+((canEdit&&!f.locked)?'':' disabled')+' value="'+esc(f.val||'')+'" style="'+inp+(f.locked?';background:var(--lav-100);color:var(--ink-soft)':'')+'">')
     +(f.k==='admission_date'&&f.locked?'<div style="font-size:10.5px;color:var(--ink-faint);margin-top:3px">🔒 Continuing student — attendance counts from the session start. Only new admissions can change this.</div>':'')
     +(f.k==='admission_date'&&!f.locked?'<div style="font-size:10.5px;color:var(--indigo-dark);margin-top:3px">Attendance working days are counted from this date.</div>':'')
     +'</div>'
-  ).join('')
+  }).join('')
 
   const docsHtml=docs?.length
     ?docs.map(d=>{const dt=d.uploaded_at?new Date(d.uploaded_at):null;const dtStr=dt&&!isNaN(dt)?dt.toLocaleDateString('en-IN',{day:'2-digit',month:'short',year:'numeric'}):'';return '<span style="display:inline-flex;align-items:center;gap:8px;margin:0 8px 8px 0"><a href="'+esc(R2.url(d.file_url)||'#')+'" target="_blank" style="display:inline-flex;align-items:center;gap:6px;padding:6px 12px;background:var(--lav-100);border:1px solid var(--line);border-radius:999px;font-size:12px;font-weight:600;color:var(--ink);text-decoration:none">'+esc(d.file_type||'Doc')+'<span style="font-size:10px;color:var(--ink-faint)">'+(d.uploaded_by_type?d.uploaded_by_type+' · ':'')+dtStr+'</span></a>'+(canEdit?'<button type="button" title="Delete document" onclick="deleteStudentDoc(\''+esc(s.student_id||'')+'\',\''+esc(d.file_url||'')+'\',\''+esc(d.file_type||'')+'\',this)" style="border:1px solid var(--line);background:#fff;cursor:pointer;color:var(--ink-faint);border-radius:8px;padding:4px 8px;font-size:11px;font-weight:700;display:inline-flex;align-items:center;gap:4px"><svg viewBox="0 0 24 24" style="width:12px;height:12px;stroke:currentColor;fill:none;stroke-width:2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>Delete</button>':'')+'</span>'}  ).join('')
@@ -2102,7 +2145,7 @@ async function viewStudentProfile(eid){
       var _addrRaw=s.address||''
       var _m=_addrRaw.match(/^H\.No\.\s*(.+?),\s*(.+?),\s*NIT Faridabad$/i)
       if(_m){_addrParts.hno=_m[1].trim();_addrParts.area=_m[2].trim()}
-      if(canEdit) return '<div style="margin-bottom:14px"><label style="'+lbl+'">Address (Current Address Only)</label>'
+      if(canEdit&&!pLocked) return '<div style="margin-bottom:14px"><label style="'+lbl+'">Address (Current Address Only)</label>'
         +(_addrRaw?'<div style="font-size:13px;color:var(--ink);margin-bottom:8px;padding:8px 12px;background:var(--lav-50);border-radius:var(--radius-sm);border:1px solid var(--line)">'+esc(_addrRaw)+'</div>':'')
         +'<div style="display:grid;grid-template-columns:1fr 1fr;gap:0 14px">'
         +'<div style="margin-bottom:8px"><label style="font-size:10.5px;color:var(--ink-faint);display:block;margin-bottom:4px">H.No.</label><input id="sp_addr_hno" value="'+esc(_addrParts.hno)+'" placeholder="e.g. 4585" style="'+inp+'"></div>'
@@ -2110,6 +2153,7 @@ async function viewStudentProfile(eid){
         +'</div>'
         +'<div style="font-size:10.5px;color:var(--ink-faint);margin-top:2px">City: NIT Faridabad (fixed). Enter the student\'s current residential address only — not a native / home-state address.</div>'
         +'</div>'
+      if(canEdit&&pLocked) return '<div style="margin-bottom:14px"><label style="'+lbl+'">Address <span style="font-size:9px;color:#991B1B;background:#FEE2E2;padding:1px 6px;border-radius:4px;margin-left:6px">LOCKED — Affidavit</span></label><div style="font-size:13px;color:var(--ink);padding:8px 12px;background:var(--lav-100);border-radius:var(--radius-sm);border:1px solid var(--line)">'+esc(_addrRaw||'—')+'</div></div>'
       return '<div style="margin-bottom:12px"><label style="'+lbl+'">Address</label><div style="font-size:13px;color:var(--ink)">'+esc(_addrRaw||'—')+'</div></div>'
     }()
     +'<div style="margin-top:6px;margin-bottom:14px"><label style="'+lbl+'">Class &amp; Section</label>'

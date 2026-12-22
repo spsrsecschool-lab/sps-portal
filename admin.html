@@ -912,6 +912,7 @@ tbody tr:hover td{background:var(--lav-50)}
         <button class="tab-btn" onclick="switchTab('stuTab','bifurcation',this);renderBifurcation()">Bifurcation</button>
         <button class="tab-btn" onclick="switchTab('stuTab','flags',this);loadFlagLog()">Profile Flags</button>
         <button class="tab-btn" onclick="switchTab('stuTab','notes',this);loadStudentNotes()">Notes</button>
+        <button class="tab-btn" onclick="switchTab('stuTab','affidavit',this);loadAffidavitTab()">Affidavit</button>
       </div>
       <div id="stuTab-list">
       <div class="search-bar">
@@ -963,6 +964,19 @@ tbody tr:hover td{background:var(--lav-50)}
         </div>
         <div id="notesCount" style="font-size:12.5px;color:var(--ink-soft);font-weight:600;margin-bottom:10px"></div>
         <div id="notesBody"><div class="loading-row"><div class="spinner"></div></div></div>
+      </div>
+      <div id="stuTab-affidavit" style="display:none">
+        <div class="search-bar" style="margin-bottom:14px">
+          <div class="fg" style="max-width:160px"><label>Class</label><select id="affClassFilter" onchange="loadAffSections();loadAffidavitTab()"><option value="">All Classes</option></select></div>
+          <div class="fg" id="affSectionFilter_fg" style="display:none;max-width:140px"><label>Section</label><select id="affSectionFilter" onchange="loadAffidavitTab()"><option value="">All sections</option></select></div>
+          <div class="fg" style="max-width:160px"><label>Status</label><select id="affStatusFilter" onchange="loadAffidavitTab()"><option value="">All</option><option value="pending">Pending</option><option value="details_entered">Details Entered</option><option value="generated">Generated</option><option value="uploaded">Uploaded</option><option value="completed">Completed</option></select></div>
+        </div>
+        <div id="affStats" style="display:flex;gap:10px;margin-bottom:16px;flex-wrap:wrap">
+          <div class="card" style="flex:1;min-width:120px;padding:14px;text-align:center"><div id="affStatTotal" style="font-size:22px;font-weight:800;color:var(--ink)">—</div><div style="font-size:11px;color:var(--ink-soft);margin-top:3px">Total Required</div></div>
+          <div class="card" style="flex:1;min-width:120px;padding:14px;text-align:center"><div id="affStatPending" style="font-size:22px;font-weight:800;color:#EF4444">—</div><div style="font-size:11px;color:var(--ink-soft);margin-top:3px">Pending</div></div>
+          <div class="card" style="flex:1;min-width:120px;padding:14px;text-align:center"><div id="affStatDone" style="font-size:22px;font-weight:800;color:#22C55E">—</div><div style="font-size:11px;color:var(--ink-soft);margin-top:3px">Completed</div></div>
+        </div>
+        <div id="affBody"><div class="loading-row"><div class="spinner"></div></div></div>
       </div>
     </div>
 
@@ -4498,7 +4512,7 @@ async function adminDeleteTeacherDoc(docId,fileUrl){
 // ═══════════ STUDENTS ═══════════
 async function loadStudents(){
   if(!SESS)return; ldg($('studentBody'))
-  const{data,error}=await sb.from('student_enrollments').select('enrollment_id,roll_no,s_no,status,relieved,stream_id,section_id,is_new_admission,students(student_id,full_name,father_name,mother_name,phone,address,dob,family_code,srn,pen,apaar_id,aadhar_no,gender,blood_group,admission_number,profile_updated_at,profile_updated_by,photo_url),classes(name,class_id),class_sections(name)').eq('session_id',SESS.session_id).limit(2000)
+  const{data,error}=await sb.from('student_enrollments').select('enrollment_id,roll_no,s_no,status,relieved,stream_id,section_id,is_new_admission,students(student_id,full_name,father_name,mother_name,phone,address,dob,family_code,srn,pen,apaar_id,aadhar_no,gender,blood_group,admission_number,profile_updated_at,profile_updated_by,photo_url,affidavit_required,profile_locked),classes(name,class_id),class_sections(name)').eq('session_id',SESS.session_id).limit(2000)
   if(error){toast('Failed to load students','error');console.error('[loadStudents] error:',error);return}
   _studentsRaw=(data||[]).sort((a,b)=>{
     const x=a.students?.student_id||'', y=b.students?.student_id||''
@@ -5123,6 +5137,335 @@ async function loadStudentNotes(){
   })
   if($body)$body.innerHTML=html
 }
+// ═══════════ AFFIDAVIT TAB ═══════════
+function populateAffClassFilter(){
+  const sel=$('affClassFilter');if(!sel||sel.options.length>1)return
+  ;(ALL_CLASSES||[]).filter(c=>c.is_active).forEach(c=>{const o=document.createElement('option');o.value=c.class_id;o.textContent=c.name;sel.appendChild(o)})
+}
+async function loadAffSections(){
+  const cid=$('affClassFilter')?.value
+  const sel=$('affSectionFilter'),fg=$('affSectionFilter_fg')
+  if(!sel||!fg)return
+  if(!cid){fg.style.display='none';sel.innerHTML='<option value="">All sections</option>';return}
+  fg.style.display='';sel.innerHTML='<option value="">All sections</option>'
+  const{data}=await sb.from('class_sections').select('section_id,name').eq('class_id',cid).eq('session_id',SESS?.session_id||'').eq('is_active',true).order('name')
+  ;(data||[]).forEach(s=>{const o=document.createElement('option');o.value=s.section_id;o.textContent=s.name;sel.appendChild(o)})
+}
+async function loadAffidavitTab(){
+  populateAffClassFilter()
+  const classId=$('affClassFilter')?.value||''
+  const sectionId=$('affSectionFilter')?.value||''
+  const statusF=$('affStatusFilter')?.value||''
+  const $body=$('affBody')
+  if($body)$body.innerHTML='<div class="loading-row"><div class="spinner"></div></div>'
+  let q=sb.from('student_enrollments').select('enrollment_id,roll_no,class_id,section_id,students(student_id,full_name,father_name,mother_name,dob,gender,address,phone,affidavit_required,profile_locked),classes(name),class_sections(name)').eq('session_id',SESS?.session_id||'').eq('status','active')
+  if(classId)q=q.eq('class_id',classId)
+  if(sectionId)q=q.eq('section_id',sectionId)
+  const{data:enr}=await q
+  const marked=(enr||[]).filter(e=>e.students?.affidavit_required)
+  // fetch affidavit records
+  const sids=marked.map(e=>e.students.student_id).filter(Boolean)
+  let affMap={}
+  if(sids.length){
+    const{data:affs}=await sb.from('student_affidavits').select('*').in('student_id',sids)
+    ;(affs||[]).forEach(a=>{affMap[a.student_id]=a})
+  }
+  // stats
+  const pending=marked.filter(e=>!affMap[e.students.student_id]||affMap[e.students.student_id].status==='pending').length
+  const done=marked.filter(e=>affMap[e.students.student_id]&&(affMap[e.students.student_id].status==='completed'||affMap[e.students.student_id].status==='uploaded')).length
+  $('affStatTotal').textContent=marked.length
+  $('affStatPending').textContent=pending
+  $('affStatDone').textContent=done
+  let rows=marked
+  if(statusF){
+    rows=rows.filter(e=>{
+      const aff=affMap[e.students.student_id]
+      const st=aff?.status||'pending'
+      return st===statusF
+    })
+  }
+  rows.sort((a,b)=>{
+    const ca=(a.classes?.name||'').localeCompare(b.classes?.name||'')
+    if(ca!==0)return ca
+    return (a.roll_no||9999)-(b.roll_no||9999)
+  })
+  if(!rows.length){if($body)$body.innerHTML='<div style="text-align:center;padding:40px;color:var(--ink-faint)">No students marked for affidavit'+(statusF?' with status "'+statusF+'"':'')+'. </div>';return}
+  let html=''
+  rows.forEach(e=>{
+    const s=e.students||{}
+    const aff=affMap[s.student_id]
+    const st=aff?.status||'pending'
+    const classSec=(e.classes?.name||'')+(e.class_sections?.name?' — '+e.class_sections.name:'')
+    const stColors={pending:'#EF4444',details_entered:'#F59E0B',generated:'#3B82F6',uploaded:'#8B5CF6',completed:'#22C55E'}
+    const stLabels={pending:'Pending',details_entered:'Details Entered',generated:'Generated',uploaded:'Uploaded',completed:'Completed'}
+    html+='<div class="card" style="padding:14px;margin-bottom:8px"><div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap">'
+      +(e.roll_no?'<span style="background:var(--lav-100);color:var(--indigo-dark);font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:999px">Roll '+e.roll_no+'</span>':'')
+      +'<span style="font-weight:700;font-size:13.5px">'+esc(s.full_name||'—')+'</span>'
+      +'<span style="color:var(--ink-soft);font-size:12px">s/o '+esc(s.father_name||'—')+'</span>'
+      +'<span style="font-size:10px;font-weight:700;padding:2px 10px;border-radius:999px;color:#fff;background:'+(stColors[st]||'#999')+'">'+esc(stLabels[st]||st)+'</span>'
+      +(s.profile_locked?'<span style="font-size:10px;font-weight:700;padding:2px 8px;border-radius:999px;background:#FEE2E2;color:#991B1B">LOCKED</span>':'')
+      +(classSec?'<span style="color:var(--ink-faint);font-size:11px;margin-left:auto">'+esc(classSec)+'</span>':'')
+      +'</div>'
+      +'<div style="display:flex;gap:6px;flex-wrap:wrap">'
+    if(st==='pending'){
+      html+='<button class="btn btn-sm btn-dark" onclick="openAffDetailsForm(\''+esc(s.student_id)+'\',\''+esc(e.enrollment_id)+'\')">Enter Details</button>'
+    }
+    if(st==='details_entered'){
+      html+='<button class="btn btn-sm btn-dark" onclick="generateAffidavitPDF(\''+esc(s.student_id)+'\')">Generate Affidavit</button>'
+      html+='<button class="btn btn-sm btn-ghost" onclick="openAffDetailsForm(\''+esc(s.student_id)+'\',\''+esc(e.enrollment_id)+'\')">Edit Details</button>'
+    }
+    if(st==='generated'){
+      html+='<button class="btn btn-sm btn-dark" onclick="generateAffidavitPDF(\''+esc(s.student_id)+'\')">Download Again</button>'
+      html+='<button class="btn btn-sm" style="background:#8B5CF6;color:#fff" onclick="uploadSignedAffidavit(\''+esc(s.student_id)+'\')">Upload Signed Copy</button>'
+    }
+    if(st==='uploaded'){
+      html+='<button class="btn btn-sm" style="background:#22C55E;color:#fff" onclick="viewSignedAffidavit(\''+esc(s.student_id)+'\')">View Signed Copy</button>'
+      html+='<button class="btn btn-sm btn-dark" onclick="generateAffidavitPDF(\''+esc(s.student_id)+'\')">Download Original</button>'
+    }
+    if(st==='completed'){
+      html+='<button class="btn btn-sm btn-ghost" onclick="viewSignedAffidavit(\''+esc(s.student_id)+'\')">View Document</button>'
+    }
+    html+='</div></div>'
+  })
+  if($body)$body.innerHTML=html
+}
+
+async function openAffDetailsForm(studentId, enrollmentId){
+  const{data:s}=await sb.from('students').select('*').eq('student_id',studentId).maybeSingle()
+  if(!s){toast('Student not found','error');return}
+  const{data:enr}=await sb.from('student_enrollments').select('classes(name)').eq('enrollment_id',enrollmentId).maybeSingle()
+  const className=enr?.classes?.name||''
+  const{data:existing}=await sb.from('student_affidavits').select('*').eq('student_id',studentId).order('created_at',{ascending:false}).limit(1).maybeSingle()
+  const a=existing||{}
+  const genderLabel=s.gender==='Male'?'son':'daughter'
+  const parentLabel=s.gender==='Male'?'his':'her'
+  openModal('Affidavit Details — '+s.full_name,
+    '<input type="hidden" id="aff_sid" value="'+esc(studentId)+'">'+
+    '<input type="hidden" id="aff_eid" value="'+esc(enrollmentId)+'">'+
+    '<input type="hidden" id="aff_id" value="'+esc(a.affidavit_id||'')+'">'+
+    '<div style="background:#FEF9C3;padding:10px 12px;border-radius:var(--radius-sm);font-size:12px;color:#713F12;margin-bottom:14px"><strong>Current Details:</strong> '+esc(s.full_name)+' s/o '+esc(s.father_name||'')+', DOB: '+esc(s.dob||'N/A')+', Class: '+esc(className)+'</div>'+
+    '<div style="font-size:11px;font-weight:700;text-transform:uppercase;color:var(--ink-soft);letter-spacing:.06em;margin-bottom:10px">Revised Student Details</div>'+
+    '<div class="form-row"><div class="fg"><label>Student Name *</label><input id="aff_name" value="'+esc(a.new_student_name||s.full_name||'')+'"></div><div class="fg"><label>Gender *</label><select id="aff_gender"><option value="Male"'+((a.gender||s.gender)==='Male'?' selected':'')+'>Male</option><option value="Female"'+((a.gender||s.gender)==='Female'?' selected':'')+'>Female</option></select></div></div>'+
+    '<div class="form-row"><div class="fg"><label>Father\'s Name *</label><input id="aff_father" value="'+esc(a.new_father_name||s.father_name||'')+'"></div><div class="fg"><label>Mother\'s Name *</label><input id="aff_mother" value="'+esc(a.new_mother_name||s.mother_name||'')+'"></div></div>'+
+    '<div class="form-row"><div class="fg"><label>Date of Birth *</label><input type="date" id="aff_dob" value="'+esc(a.new_dob||s.dob||'')+'"></div></div>'+
+    '<div style="height:1px;background:var(--lav-200);margin:14px 0"></div>'+
+    '<div style="font-size:11px;font-weight:700;text-transform:uppercase;color:var(--ink-soft);letter-spacing:.06em;margin-bottom:10px">Deponent (Who is filing the affidavit)</div>'+
+    '<div class="form-row"><div class="fg"><label>On behalf of *</label><select id="aff_behalf" onchange="affBehalfChange()"><option value="father"'+(a.on_behalf_of==='mother'?'':' selected')+'>Father</option><option value="mother"'+(a.on_behalf_of==='mother'?' selected':'')+'>Mother</option></select></div><div class="fg"><label id="aff_dp_lbl">Deponent\'s Father\'s Name *</label><input id="aff_dp_parent" value="'+esc(a.deponent_parent_name||'')+'" placeholder="Grandfather\'s name"></div></div>'+
+    '<div style="height:1px;background:var(--lav-200);margin:14px 0"></div>'+
+    '<div style="font-size:11px;font-weight:700;text-transform:uppercase;color:var(--ink-soft);letter-spacing:.06em;margin-bottom:10px">Deponent\'s Address</div>'+
+    '<div class="form-row"><div class="fg"><label>House No. *</label><input id="aff_addr_house" value="'+esc(a.deponent_address_house||'')+'" placeholder="H.No. 2825"></div><div class="fg"><label>Area / Colony *</label><input id="aff_addr_area" value="'+esc(a.deponent_address_area||'')+'" placeholder="Nehru Colony, NIT"></div></div>'+
+    '<div class="form-row"><div class="fg"><label>City</label><input id="aff_addr_city" value="'+esc(a.deponent_address_city||'Faridabad')+'"></div><div class="fg"><label>State</label><input id="aff_addr_state" value="'+esc(a.deponent_address_state||'Haryana')+'"></div><div class="fg"><label>PIN</label><input id="aff_addr_pin" value="'+esc(a.deponent_address_pin||'121001')+'" inputmode="numeric"></div></div>',
+    '<button class="btn btn-dark" onclick="saveAffDetails()">Save & Update Student Record</button><button class="btn btn-ghost" onclick="closeModal()">Cancel</button>')
+  affBehalfChange()
+}
+function affBehalfChange(){
+  const behalf=$('aff_behalf')?.value
+  const lbl=$('aff_dp_lbl')
+  if(lbl)lbl.textContent=behalf==='mother'?"Deponent's Father's Name *":"Deponent's Father's Name *"
+}
+async function saveAffDetails(){
+  const sid=$('aff_sid')?.value, eid=$('aff_eid')?.value, affId=$('aff_id')?.value
+  const newName=$('aff_name')?.value?.trim(), newFather=$('aff_father')?.value?.trim()
+  const newMother=$('aff_mother')?.value?.trim(), newDob=$('aff_dob')?.value
+  const gender=$('aff_gender')?.value, behalf=$('aff_behalf')?.value
+  const dpParent=$('aff_dp_parent')?.value?.trim()
+  const house=$('aff_addr_house')?.value?.trim(), area=$('aff_addr_area')?.value?.trim()
+  const city=$('aff_addr_city')?.value?.trim()||'Faridabad'
+  const state=$('aff_addr_state')?.value?.trim()||'Haryana'
+  const pin=$('aff_addr_pin')?.value?.trim()||'121001'
+  if(!newName||!newFather||!newMother||!newDob||!dpParent||!house||!area){
+    toast('All required fields must be filled','error');return
+  }
+  // Get old values from current student record
+  const{data:old}=await sb.from('students').select('full_name,father_name,mother_name,dob,address').eq('student_id',sid).maybeSingle()
+  if(!old){toast('Student not found','error');return}
+  const{data:enr}=await sb.from('student_enrollments').select('classes(name)').eq('enrollment_id',eid).maybeSingle()
+  const className=enr?.classes?.name||''
+  const deponentName=behalf==='father'?newFather:newMother
+  const affData={
+    student_id:sid, status:'details_entered', on_behalf_of:behalf,
+    deponent_name:deponentName, deponent_parent_name:dpParent,
+    deponent_address_house:house, deponent_address_area:area,
+    deponent_address_city:city, deponent_address_state:state, deponent_address_pin:pin,
+    old_student_name:old.full_name, old_father_name:old.father_name,
+    old_mother_name:old.mother_name, old_dob:old.dob, old_address:old.address,
+    new_student_name:newName, new_father_name:newFather,
+    new_mother_name:newMother, new_dob:newDob,
+    class_at_time:className, gender:gender
+  }
+  if(affId){
+    const{error}=await sb.from('student_affidavits').update(affData).eq('affidavit_id',affId)
+    if(error){toast('Failed: '+error.message,'error');return}
+  }else{
+    const{error}=await sb.from('student_affidavits').insert(affData)
+    if(error){toast('Failed: '+error.message,'error');return}
+  }
+  // Update student record with new details
+  const{error:e2}=await sb.from('students').update({
+    full_name:newName, father_name:newFather, mother_name:newMother,
+    dob:newDob, gender:gender, profile_locked:true
+  }).eq('student_id',sid)
+  if(e2){toast('Affidavit saved but student update failed: '+e2.message,'error');return}
+  toast('Details saved & student record updated','success')
+  closeModal(); loadAffidavitTab(); loadStudents()
+}
+
+async function generateAffidavitPDF(studentId){
+  const{data:aff}=await sb.from('student_affidavits').select('*').eq('student_id',studentId).order('created_at',{ascending:false}).limit(1).maybeSingle()
+  if(!aff){toast('No affidavit details found. Enter details first.','error');return}
+  const gender=aff.gender||'Male'
+  const childWord=gender==='Male'?'son':'daughter'
+  const childWordHi=gender==='Male'?'पुत्र':'पुत्री'
+  const hisHer=gender==='Male'?'his':'her'
+  const behalf=aff.on_behalf_of||'father'
+  const deponentRel=behalf==='father'?'S/O':'D/O'
+  const deponentName=aff.deponent_name||''
+  const dpParent=aff.deponent_parent_name||''
+  const addr=[(aff.deponent_address_house||''),(aff.deponent_address_area||''),(aff.deponent_address_city||'FARIDABAD')+', '+(aff.deponent_address_state||'HR')+'-'+(aff.deponent_address_pin||'121001')].filter(Boolean).join(', ')
+  const className=aff.class_at_time||''
+  const oldName=aff.old_student_name||''
+  const oldFather=aff.old_father_name||''
+  const oldMother=aff.old_mother_name||''
+  const oldDob=aff.old_dob?new Date(aff.old_dob).toLocaleDateString('en-IN',{day:'2-digit',month:'2-digit',year:'numeric'}):''
+  const newName=aff.new_student_name||''
+  const newFather=aff.new_father_name||''
+  const newMother=aff.new_mother_name||''
+  const newDob=aff.new_dob?new Date(aff.new_dob).toLocaleDateString('en-IN',{day:'2-digit',month:'2-digit',year:'numeric'}):''
+  const today=new Date()
+  const dateStr=today.toLocaleDateString('en-IN',{day:'2-digit',month:'2-digit',year:'numeric'})
+  const motherFatherWord=behalf==='father'?"my wife's name":"my husband's name"
+  const otherParentName=behalf==='father'?newMother:newFather
+  const otherParentOld=behalf==='father'?oldMother:oldFather
+  if(typeof jspdf==='undefined'&&typeof window.jspdf==='undefined'){
+    const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js'
+    document.head.appendChild(s);await new Promise(r=>{s.onload=r;s.onerror=r})
+  }
+  const{jsPDF}=window.jspdf
+  const doc=new jsPDF({orientation:'portrait',unit:'mm',format:'a4'})
+  const pw=210,ph=297,mx=25
+  const cw=pw-2*mx
+  let y=25
+  // Stamp ticket area
+  doc.setDrawColor(180);doc.setLineWidth(0.3)
+  doc.rect(pw/2-25,y,22,22);doc.rect(pw/2+3,y,22,22)
+  doc.setFontSize(7);doc.setTextColor(150)
+  doc.text('SPECIAL',pw/2-14,y+10,{align:'center'});doc.text('ADHESIVE',pw/2-14,y+14,{align:'center'})
+  doc.text('SPECIAL',pw/2+14,y+10,{align:'center'});doc.text('ADHESIVE',pw/2+14,y+14,{align:'center'})
+  y+=30
+  // Title
+  doc.setFontSize(16);doc.setFont('helvetica','bold');doc.setTextColor(0)
+  doc.text('AFFIDAVIT',pw/2,y,{align:'center'})
+  doc.setLineWidth(0.5);doc.line(pw/2-20,y+2,pw/2+20,y+2)
+  y+=14
+  // Body text
+  doc.setFontSize(11);doc.setFont('helvetica','normal');doc.setTextColor(0)
+  const bodyLine1='I, '+deponentName.toUpperCase()+' '+deponentRel+' '+dpParent.toUpperCase()+' R/o '+addr.toUpperCase()+', do hereby solemnly affirm & declare as under:'
+  const lines1=doc.splitTextToSize(bodyLine1,cw)
+  doc.text(lines1,mx,y);y+=lines1.length*5.5+6
+  // Points
+  const points=[]
+  points.push('That '+newName.toUpperCase()+' is my real '+childWord+'.')
+  points.push('That to the best of my knowledge '+hisHer+' date of birth is '+newDob+'.')
+  points.push('That my said '+childWord+' is studying in '+className+' Class this year.')
+  if(behalf==='father'){
+    points.push('That '+hisHer+' mother\'s name is '+newMother.toUpperCase()+'.')
+  }else{
+    points.push('That '+hisHer+' father\'s name is '+newFather.toUpperCase()+'.')
+  }
+  // Point 5 - the changes
+  let changeText='That earlier my '+childWord+'\'s name '+oldName.toUpperCase()
+  if(oldDob)changeText+=' (DOB: '+oldDob+')'
+  changeText+=' & my name '+deponentName.toUpperCase()
+  changeText+=', '+motherFatherWord+' '+otherParentOld.toUpperCase()+' be changed as follows:-'
+  points.push(changeText)
+  points.forEach((pt,i)=>{
+    doc.setFont('helvetica','normal')
+    const prefix=(i+1)+'. '
+    const ptLines=doc.splitTextToSize(prefix+pt,cw-5)
+    ptLines.forEach((l,li)=>{
+      if(l.includes(newName.toUpperCase())||l.includes(deponentName.toUpperCase())||l.includes(newMother.toUpperCase())||l.includes(newFather.toUpperCase())){
+        doc.setFont('helvetica','bold')
+      }
+      doc.text(l,mx+5,y);y+=5.5
+      doc.setFont('helvetica','normal')
+    })
+    y+=2
+  })
+  y+=6
+  // New details block
+  doc.setFont('helvetica','bold');doc.setFontSize(11.5)
+  const detailLines=[
+    "STUDENT'S NAME: "+newName.toUpperCase(),
+    "STUDENT'S DOB: "+newDob,
+    "FATHER'S NAME: "+newFather.toUpperCase(),
+    "MOTHER'S NAME: "+newMother.toUpperCase()
+  ]
+  detailLines.forEach(l=>{
+    doc.text(l,mx+20,y);y+=7
+  })
+  y+=4
+  doc.setFont('helvetica','normal');doc.setFontSize(11)
+  doc.text('in '+hisHer+' future school record.',mx,y);y+=16
+  // Deponent
+  doc.setFont('helvetica','bold');doc.setFontSize(11)
+  doc.text('DEPONENT',pw-mx,y,{align:'right'});y+=20
+  // Verification
+  doc.setFont('helvetica','bold');doc.setFontSize(11)
+  doc.text('VERIFICATION:-',mx,y);y+=7
+  doc.setFont('helvetica','normal')
+  const vText='Verified that the contents of the above affidavit are true and correct to the best of my knowledge and belief and nothing has been concealed therein.'
+  const vLines=doc.splitTextToSize(vText,cw)
+  doc.text(vLines,mx,y);y+=vLines.length*5.5+4
+  doc.text('Verified at Faridabad on dt. '+dateStr,mx,y);y+=16
+  // Deponent again
+  doc.setFont('helvetica','bold')
+  doc.text('DEPONENT',pw-mx,y,{align:'right'})
+  // Update status
+  if(aff.status==='details_entered'||aff.status==='pending'){
+    await sb.from('student_affidavits').update({status:'generated',generated_at:new Date().toISOString()}).eq('affidavit_id',aff.affidavit_id)
+  }
+  doc.save('Affidavit_'+newName.replace(/\s+/g,'_')+'_'+className+'.pdf')
+  toast('Affidavit PDF downloaded','success')
+  loadAffidavitTab()
+}
+
+async function uploadSignedAffidavit(studentId){
+  const{data:aff}=await sb.from('student_affidavits').select('affidavit_id,new_student_name').eq('student_id',studentId).order('created_at',{ascending:false}).limit(1).maybeSingle()
+  if(!aff){toast('No affidavit record found','error');return}
+  openModal('Upload Signed Affidavit — '+(aff.new_student_name||''),
+    '<input type="hidden" id="affUpSid" value="'+esc(studentId)+'">'+
+    '<input type="hidden" id="affUpId" value="'+esc(aff.affidavit_id)+'">'+
+    '<div class="form-row"><div class="fg"><label>Signed Affidavit (PDF/Image)</label><input type="file" id="affUpFile" accept="image/*,.pdf"></div></div>'+
+    '<div style="background:var(--warn-soft);padding:8px 12px;border-radius:var(--radius-sm);font-size:11.5px;color:var(--ink-soft)">Upload the notary-signed affidavit. This will mark the process as complete and turn off the affidavit required flag.</div>',
+    '<button class="btn btn-dark" onclick="doUploadSignedAff()">Upload & Complete</button><button class="btn btn-ghost" onclick="closeModal()">Cancel</button>')
+}
+async function doUploadSignedAff(){
+  const sid=$('affUpSid')?.value, affId=$('affUpId')?.value
+  const file=$('affUpFile')?.files?.[0]
+  if(!file){toast('Select a file','error');return}
+  showUploadOverlay('Uploading signed affidavit…')
+  const ext=(file.name.split('.').pop()||'pdf').toLowerCase()
+  const path='student-affidavits/'+sid+'_signed.'+ext
+  const{error:upErr}=await R2.upload(path,file,{upsert:true})
+  if(upErr){hideUploadOverlay();toast('Upload failed: '+upErr.message,'error');return}
+  const{data:{publicUrl}}=R2.getPublicUrl(path)
+  const{error:e1}=await sb.from('student_affidavits').update({
+    status:'completed', document_url:publicUrl+'&t='+Date.now(), completed_at:new Date().toISOString()
+  }).eq('affidavit_id',affId)
+  if(e1){hideUploadOverlay();toast('Upload OK but DB update failed','error');return}
+  const{error:e2}=await sb.from('students').update({affidavit_required:false}).eq('student_id',sid)
+  if(e2)console.warn('Could not turn off affidavit flag',e2)
+  hideUploadOverlay();toast('Signed affidavit uploaded. Process complete!','success')
+  closeModal(); loadAffidavitTab(); loadStudents()
+}
+
+async function viewSignedAffidavit(studentId){
+  const{data:aff}=await sb.from('student_affidavits').select('document_url,new_student_name').eq('student_id',studentId).order('created_at',{ascending:false}).limit(1).maybeSingle()
+  if(!aff||!aff.document_url){toast('No signed document found','error');return}
+  const url=R2.url(aff.document_url)
+  window.open(url,'_blank')
+}
+
 function openUploadPhotoModal(){
   _photoPicked=null
   openModal('Change Profile Photo',
@@ -5221,6 +5564,7 @@ async function openEditDemoModal(){
     '<div class="form-row"><div class="fg" id="ed_stream_fg" style="display:none"><label>Stream *</label><select id="ed_stream" onchange="syncStreamSection(\'stream\',\'ed\')"></select></div><div class="fg"><label>Roll No.</label><input id="ed_roll" inputmode="numeric" value="'+esc(e.roll_no||'')+'"></div><div class="fg"><label>S.No</label><input id="ed_sno" inputmode="numeric" value="'+esc(e.s_no||'')+'"></div></div>'+
     '<div class="form-row" style="align-items:center"><div class="fg"><label style="display:flex;align-items:center;gap:9px;cursor:pointer;font-size:13px;font-weight:700;text-transform:none;letter-spacing:0;color:var(--ink)"><input type="checkbox" id="ed_isnew" '+(e.is_new_admission?'checked':'')+' style="width:16px;height:16px;accent-color:var(--ink)"> New admission? <span style="font-weight:400;color:var(--ink-faint);font-size:11.5px">(waives the annual charge)</span></label></div></div>'+
     '<div class="form-row" style="align-items:center"><div class="fg"><label style="display:flex;align-items:center;gap:9px;cursor:pointer;font-size:13px;font-weight:700;text-transform:none;letter-spacing:0;color:var(--ink)"><input type="checkbox" id="ed_attadm" '+(e.att_from_admission?'checked':'')+' style="width:16px;height:16px;accent-color:var(--indigo)"> Count attendance from admission date <span style="font-weight:400;color:var(--ink-faint);font-size:11.5px">(instead of session start)</span></label></div></div>'+
+    '<div class="form-row" style="align-items:center"><div class="fg"><label style="display:flex;align-items:center;gap:9px;cursor:pointer;font-size:13px;font-weight:700;text-transform:none;letter-spacing:0;color:#b45309"><input type="checkbox" id="ed_affidavit" '+(s.affidavit_required?'checked':'')+' style="width:16px;height:16px;accent-color:#b45309"> Affidavit Required <span style="font-weight:400;color:var(--ink-faint);font-size:11.5px">(mark if student needs name/DOB correction via affidavit)</span></label></div></div>'+
     '<div style="background:var(--warn-soft);border-radius:var(--radius-sm);padding:10px 12px;font-size:11.5px;color:var(--ink-soft);line-height:1.5">Classes with streams (11th / 12th) must have one selected — tuition is set per stream, so a blank stream bills &#8377;0.<br>Blank S.No means <b>promoted but not yet re-admitted</b>; the Fee Portal flags them.</div>',
     '<button class="btn btn-dark" onclick="saveEditDemo()">Save Changes</button><button class="btn btn-ghost" onclick="closeModal()">Cancel</button>')
   // Remember the enrollment BEFORE editing, to detect a section move on save.
@@ -5389,7 +5733,8 @@ async function saveEditDemo(){
     admission_number:$('ed_admno')?.value?.trim()||null,
     admin_notes:$('ed_admin_notes')?.value?.trim()||null,
     mis_class:$('ed_mis_class')?.value?.trim()||null,
-    udise_class:$('ed_udise_class')?.value?.trim()||null
+    udise_class:$('ed_udise_class')?.value?.trim()||null,
+    affidavit_required:!!$('ed_affidavit')?.checked
   }).eq('student_id',sid)
   if(e1){toast('Failed: '+e1.message,'error');return}
   // Did the section (or class) change? If so, give the student the next roll in
