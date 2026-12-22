@@ -4799,6 +4799,59 @@ function showBifurcationStudents(classId,type,className){
   det.scrollIntoView({behavior:'smooth',block:'start'})
 }
 
+// ═══════════ ADMIN NOTES VOICE + AI ═══════════
+let _anRecognition=null,_anVoiceLang='en-IN'
+function anSetLang(lang){
+  _anVoiceLang=lang
+  const en=$('an_lang_en'),hi=$('an_lang_hi')
+  if(en&&hi){en.style.background=lang==='en-IN'?'var(--grn)':'transparent';en.style.color=lang==='en-IN'?'#fff':'var(--ink-soft)';hi.style.background=lang==='hi-IN'?'var(--grn)':'transparent';hi.style.color=lang==='hi-IN'?'#fff':'var(--ink-soft)'}
+  if(_anRecognition){_anRecognition.stop();setTimeout(()=>anStartVoice(),300)}
+}
+async function anStartVoice(){
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition
+  if(!SR){showToast('Voice input not supported on this browser','error');return}
+  const btn=$('an_voice_btn')
+  if(_anRecognition){_anRecognition.stop();return}
+  try{const stream=await navigator.mediaDevices.getUserMedia({audio:true});stream.getTracks().forEach(t=>t.stop())}catch(e){showToast('Microphone permission denied','error');return}
+  _anRecognition=new SR()
+  _anRecognition.lang=_anVoiceLang;_anRecognition.continuous=false;_anRecognition.interimResults=true
+  btn.innerHTML='<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#E5556B" stroke-width="2" style="margin-right:4px;vertical-align:middle"><circle cx="12" cy="12" r="8"/><rect x="9" y="9" width="6" height="6" rx="1"/></svg>Listening...'
+  btn.style.borderColor='var(--danger)';btn.style.color='var(--danger)'
+  _anRecognition.onresult=function(e){
+    const result=e.results[0],text=result[0].transcript,ta=$('ed_admin_notes')
+    if(!ta)return
+    const prev=ta.value.replace(/\s*\[.*?\]$/,'').trim()
+    if(result.isFinal){ta.value=(prev?(prev+' '):'')+text.trim()}else{ta.value=prev+(prev?' ':'')+' ['+text+']'}
+  }
+  _anRecognition.onerror=function(e){if(e.error!=='no-speech')showToast('Voice error: '+e.error,'error');anStopVoice()}
+  _anRecognition.onend=function(){anStopVoice()}
+  try{_anRecognition.start()}catch(e){showToast('Could not start voice — '+e.message,'error');_anRecognition=null}
+}
+function anStopVoice(){
+  if(_anRecognition){try{_anRecognition.stop()}catch(_){}_anRecognition=null}
+  const btn=$('an_voice_btn')
+  if(btn){btn.innerHTML='<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:4px;vertical-align:middle"><path d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z"/><path d="M19 10v2a7 7 0 01-14 0v-2"/></svg>Voice';btn.style.borderColor='';btn.style.color=''}
+  const ta=$('ed_admin_notes')
+  if(ta){ta.value=ta.value.replace(/\s*\[.*?\]$/,'').trim();if(ta.value.trim())setTimeout(()=>anCleanupNote(),300)}
+}
+async function anCleanupNote(){
+  const ta=$('ed_admin_notes')
+  if(!ta||!ta.value.trim()){showToast('Nothing to clean up','warn');return}
+  const btn=$('an_ai_btn')
+  if(btn){btn.disabled=true;btn.textContent='Cleaning up...'}
+  try{
+    const sess=await sb.auth.getSession()
+    const token=sess?.data?.session?.access_token
+    if(!token){showToast('Not signed in','error');return}
+    const res=await fetch(SUPABASE_URL.replace(/\/$/,'')+'/functions/v1/super-action',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},body:JSON.stringify({mode:'cleanup_note',text:ta.value.trim()})})
+    const data=await res.json()
+    if(!res.ok){showToast(data.error||'Cleanup failed','error');return}
+    if(data.cleaned)ta.value=data.cleaned
+    showToast('Note cleaned up','success')
+  }catch(e){showToast(e.message==='Failed to fetch'?'AI function not deployed yet':'AI error: '+e.message,'error')}
+  finally{if(btn){btn.disabled=false;btn.innerHTML='<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:4px;vertical-align:middle"><path d="M12 2l1.09 3.26L16 6l-2.91.74L12 10l-1.09-3.26L8 6l2.91-.74L12 2z"/><path d="M5 15l.54 1.63L7 17.17l-1.46.37L5 19.17l-.54-1.63L3 17.17l1.46-.37L5 15z"/><path d="M19 11l.54 1.63L21 13.17l-1.46.37L19 15.17l-.54-1.63L17 13.17l1.46-.37L19 11z"/></svg>AI Cleanup'}}
+}
+
 async function openProfile(enrollId){
   _profileEnrollId=enrollId; $('profileModal').classList.add('show')
   $('pm_name').textContent='Loading…'; $('pm_fields').innerHTML='<div class="loading-row"><div class="spinner"></div></div>'; $('pm_tags').innerHTML=''; $('pm_docs').innerHTML=''
@@ -5251,9 +5304,30 @@ async function loadAffidavitTab(){
     if(st==='completed'){
       html+='<button class="btn btn-sm btn-ghost" onclick="viewSignedAffidavit(\''+esc(s.student_id)+'\')">View Document</button>'
     }
+    if(st!=='pending'){
+      const paid=aff?.payment_collected
+      html+='<button class="btn btn-sm" id="affPay_'+esc(s.student_id)+'" style="background:'+(paid?'#DEF7EC':'#FEF3C7')+';color:'+(paid?'#065F46':'#92400E')+';border:1px solid '+(paid?'#A7F3D0':'#FCD34D')+'" onclick="toggleAffPayment(\''+esc(s.student_id)+'\',this)">'+(paid?'Paid — ₹'+(aff?.payment_amount||0):'Mark Payment')+'</button>'
+    }
     html+='</div></div>'
   })
   if($body)$body.innerHTML=html
+}
+
+async function toggleAffPayment(studentId,btn){
+  const{data:aff}=await sb.from('student_affidavits').select('affidavit_id,payment_collected,payment_amount').eq('student_id',studentId).order('created_at',{ascending:false}).limit(1).maybeSingle()
+  if(!aff){showToast('No affidavit record found','error');return}
+  if(aff.payment_collected){
+    if(!confirm('Mark payment as NOT collected?'))return
+    await sb.from('student_affidavits').update({payment_collected:false,payment_amount:null,payment_date:null}).eq('affidavit_id',aff.affidavit_id)
+    btn.style.background='#FEF3C7';btn.style.color='#92400E';btn.style.border='1px solid #FCD34D';btn.textContent='Mark Payment'
+    showToast('Payment mark removed','success')
+  }else{
+    const amt=prompt('Enter amount collected for affidavit (₹):','100')
+    if(!amt||isNaN(amt))return
+    await sb.from('student_affidavits').update({payment_collected:true,payment_amount:parseFloat(amt),payment_date:new Date().toISOString()}).eq('affidavit_id',aff.affidavit_id)
+    btn.style.background='#DEF7EC';btn.style.color='#065F46';btn.style.border='1px solid #A7F3D0';btn.textContent='Paid — ₹'+amt
+    showToast('Payment of ₹'+amt+' recorded','success')
+  }
 }
 
 async function openAffDetailsForm(studentId, enrollmentId){
@@ -5583,7 +5657,12 @@ async function openEditDemoModal(){
     '<div class="form-row"><div class="fg"><label>PEN</label><input id="ed_pen" value="'+esc(s.pen||'')+'" placeholder="Permanent Education Number"></div><div class="fg"><label>APAAR ID</label><input id="ed_apaar" value="'+esc(s.apaar_id||'')+'" placeholder="APAAR ID"></div></div>'+
     '<div class="form-row"><div class="fg"><label>Admission No</label><input id="ed_admno" value="'+esc(s.admission_number||'')+'" placeholder="Admission number"></div><div class="fg"><label>Gender</label><select id="ed_gender"><option value="">— Select —</option><option value="Male"'+(s.gender==='Male'?' selected':'')+'>Male</option><option value="Female"'+(s.gender==='Female'?' selected':'')+'>Female</option></select></div></div>'+
     '<div class="form-row"><div class="fg"><label>Address</label><input id="ed_address" value="'+esc(s.address||'')+'"></div></div>'+
-    '<div class="form-row"><div class="fg"><label>Admin Notes</label><textarea id="ed_admin_notes" style="min-height:60px;resize:vertical" placeholder="Add admin notes about this student">'+esc(s.admin_notes||'')+'</textarea></div></div>'+
+    '<div class="form-row"><div class="fg"><label>Admin Notes</label><textarea id="ed_admin_notes" style="min-height:60px;resize:vertical" placeholder="Add admin notes about this student">'+esc(s.admin_notes||'')+'</textarea>'+
+    '<div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">'+
+    '<div style="display:flex;gap:2px"><button type="button" class="btn btn-soft btn-sm" id="an_lang_en" onclick="anSetLang(\'en-IN\')" style="border-radius:999px 0 0 999px;padding:3px 8px;font-size:10px;background:var(--grn);color:#fff">EN</button><button type="button" class="btn btn-soft btn-sm" id="an_lang_hi" onclick="anSetLang(\'hi-IN\')" style="border-radius:0 999px 999px 0;padding:3px 8px;font-size:10px">HI</button></div>'+
+    '<button type="button" class="btn btn-soft btn-sm" onclick="anStartVoice()" id="an_voice_btn"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:4px;vertical-align:middle"><path d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z"/><path d="M19 10v2a7 7 0 01-14 0v-2"/></svg>Voice</button>'+
+    '<button type="button" class="btn btn-soft btn-sm" onclick="anCleanupNote()" id="an_ai_btn"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" style="margin-right:4px;vertical-align:middle"><path d="M12 2l1.09 3.26L16 6l-2.91.74L12 10l-1.09-3.26L8 6l2.91-.74L12 2z"/><path d="M5 15l.54 1.63L7 17.17l-1.46.37L5 19.17l-.54-1.63L3 17.17l1.46-.37L5 15z"/><path d="M19 11l.54 1.63L21 13.17l-1.46.37L19 15.17l-.54-1.63L17 13.17l1.46-.37L19 11z"/></svg>AI Cleanup</button>'+
+    '</div></div></div>'+
     (s.notes?'<div class="form-row"><div class="fg"><label>Teacher Notes <span style="font-weight:400;font-size:10.5px;color:var(--ink-faint)">(read-only)</span></label><div style="background:#FEF9C3;border:1px solid #FACC15;border-radius:var(--radius-sm);padding:8px 12px;font-size:12.5px;color:#713F12;white-space:pre-wrap;line-height:1.5">'+esc(s.notes)+'</div></div></div>':'')+
     '<div style="height:1px;background:var(--lav-200);margin:18px 0"></div>'+
     '<div style="font-size:11px;font-weight:700;text-transform:uppercase;color:var(--ink-soft);letter-spacing:.06em;margin-bottom:10px">MIS / UDISE Class</div>'+
