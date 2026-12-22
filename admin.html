@@ -1330,6 +1330,7 @@ tbody tr:hover td{background:var(--lav-50)}
         <button class="tab-btn active" onclick="switchTab('ict','template',this)">Template Editor</button>
         <button class="tab-btn" onclick="switchTab('ict','generate',this)">Generate Cards</button>
         <button class="tab-btn" onclick="switchTab('ict','database',this);idcDbLoad()">Database</button>
+        <button class="tab-btn" onclick="switchTab('ict','photos',this);idcPhotoLoad()">Photos</button>
       </div>
 
       <!-- Template Editor Tab -->
@@ -1447,6 +1448,18 @@ tbody tr:hover td{background:var(--lav-50)}
         <div id="idcDbTableWrap">
           <div style="color:var(--ink-faint);font-size:13px;padding:20px;text-align:center">Select a class or "All Classes" and data will load here.</div>
         </div>
+      </div>
+
+      <!-- Photos Tab -->
+      <div id="ict-photos" style="display:none">
+        <div class="form-row" style="margin-bottom:10px">
+          <div class="fg" style="max-width:160px"><label>Class</label><select id="idcPhClass" onchange="idcPhClassChange()"><option value="">Select Class</option></select></div>
+          <div class="fg" style="max-width:140px"><label>Section</label><select id="idcPhSection" onchange="idcPhFetch()"><option value="all">All Sections</option></select></div>
+          <div class="fg" style="max-width:140px"><label>Filter</label><select id="idcPhFilter" onchange="idcPhApply()"><option value="all">All Students</option><option value="photo">Has Photo</option><option value="nophoto">No Photo</option></select></div>
+        </div>
+        <div id="idcPhStats" style="font-size:12px;color:var(--ink-soft);margin-bottom:10px"></div>
+        <div id="idcPhGrid"></div>
+        <div id="idcPhPager" style="margin-top:12px"></div>
       </div>
     </div>
 
@@ -17958,6 +17971,98 @@ function idcDbRender(){
   })
   h+='</tbody></table></div>'
   $('idcDbTableWrap').innerHTML=h
+}
+
+// ══════════════════════════════════════════════
+//  PHOTOS TAB (ID Card Generator)
+// ══════════════════════════════════════════════
+let _phAll=[],_phFiltered=[],_phPage=1,_phLoaded=false
+const PH_PER_PAGE=8
+function idcPhotoLoad(){
+  if(_phLoaded)return;_phLoaded=true
+  $('idcPhClass').innerHTML='<option value="">Select Class</option>'+ALL_CLASSES.filter(c=>c.is_active).map(c=>'<option value="'+c.class_id+'">'+esc(c.name)+'</option>').join('')
+  $('idcPhGrid').innerHTML='<div style="color:var(--ink-faint);font-size:13px;padding:20px;text-align:center">Select a class to view student photos.</div>'
+}
+async function idcPhClassChange(){
+  const cls=$('idcPhClass').value
+  $('idcPhSection').innerHTML='<option value="all">All Sections</option>'
+  if(cls){
+    const{data:secs}=await sb.from('class_sections').select('section_id,name').eq('class_id',cls).eq('session_id',SESS?.session_id||'').eq('is_active',true).order('name')
+    if(secs?.length)$('idcPhSection').innerHTML='<option value="all">All Sections</option>'+secs.map(s=>'<option value="'+s.section_id+'">'+esc(s.name)+'</option>').join('')
+  }
+  await idcPhFetch()
+}
+async function idcPhFetch(){
+  const cls=$('idcPhClass').value
+  if(!cls){_phAll=[];_phFiltered=[];$('idcPhGrid').innerHTML='<div style="color:var(--ink-faint);font-size:13px;padding:20px;text-align:center">Select a class to view student photos.</div>';$('idcPhStats').textContent='';$('idcPhPager').innerHTML='';return}
+  $('idcPhGrid').innerHTML='<div class="loading-row"><div class="spinner"></div></div>'
+  const sec=$('idcPhSection').value
+  let q=sb.from('student_enrollments').select('enrollment_id,roll_no,s_no,section_id,students(student_id,full_name,father_name,photo_url),classes(name),class_sections(name)').eq('session_id',SESS?.session_id||'').eq('class_id',cls).eq('status','active').eq('relieved',false).order('s_no')
+  if(sec&&sec!=='all')q=q.eq('section_id',sec)
+  const{data,error}=await q.limit(2000)
+  if(error){$('idcPhGrid').innerHTML='<div style="color:var(--red);padding:16px">'+esc(error.message)+'</div>';return}
+  _phAll=(data||[]).filter(e=>e.students).sort((a,b)=>(a.s_no||9999)-(b.s_no||9999))
+  _phPage=1
+  idcPhApply()
+}
+function idcPhApply(){
+  const f=$('idcPhFilter').value
+  _phFiltered=_phAll.filter(e=>{
+    if(f==='photo')return !!e.students?.photo_url
+    if(f==='nophoto')return !e.students?.photo_url
+    return true
+  })
+  _phPage=1
+  idcPhRender()
+}
+function idcPhRender(){
+  const total=_phAll.length
+  const withPhoto=_phAll.filter(e=>!!e.students?.photo_url).length
+  const noPhoto=total-withPhoto
+  $('idcPhStats').innerHTML='<b>'+_phFiltered.length+'</b> of '+total+' students · <span style="color:var(--green)">'+withPhoto+' with photo</span> · <span style="color:var(--red)">'+noPhoto+' no photo</span>'
+  const totalPages=Math.max(1,Math.ceil(_phFiltered.length/PH_PER_PAGE))
+  if(_phPage>totalPages)_phPage=totalPages
+  const start=(_phPage-1)*PH_PER_PAGE
+  const pageItems=_phFiltered.slice(start,start+PH_PER_PAGE)
+  if(!pageItems.length){$('idcPhGrid').innerHTML='<div style="color:var(--ink-faint);font-size:13px;padding:20px;text-align:center">No students match the filter.</div>';$('idcPhPager').innerHTML='';return}
+  let h='<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px">'
+  pageItems.forEach(e=>{
+    const s=e.students
+    const hasPhoto=!!s.photo_url
+    const photoHTML=hasPhoto
+      ?'<img src="'+R2.url(s.photo_url)+'" style="width:80px;height:96px;object-fit:cover;border-radius:8px;border:2px solid var(--line);flex-shrink:0" loading="lazy">'
+      :'<div style="width:80px;height:96px;border-radius:8px;border:2px dashed var(--line);display:flex;align-items:center;justify-content:center;color:var(--ink-faint);font-size:10px;text-align:center;flex-shrink:0;background:var(--wash,#f5f5f5)">No Photo</div>'
+    h+='<div style="display:flex;gap:12px;align-items:center;padding:10px;background:var(--paper,#fff);border:1px solid var(--line);border-radius:10px">'
+      +photoHTML
+      +'<div style="min-width:0">'
+      +'<div style="font-weight:600;font-size:13px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+esc(s.full_name)+'</div>'
+      +'<div style="font-size:11px;color:var(--ink-soft);margin-top:2px">'+esc(s.father_name||'—')+'</div>'
+      +'<div style="font-size:10px;color:var(--ink-faint);margin-top:4px">'
+      +(e.s_no?'S.No: '+e.s_no:'')
+      +(e.roll_no?' · Roll: '+e.roll_no:'')
+      +' · '+esc((e.classes?.name||'')+(e.class_sections?.name?'-'+e.class_sections.name:''))
+      +'</div>'
+      +(hasPhoto?'<div style="margin-top:3px"><span style="font-size:9px;padding:2px 6px;background:var(--green);color:#fff;border-radius:4px">UPLOADED</span></div>'
+        :'<div style="margin-top:3px"><span style="font-size:9px;padding:2px 6px;background:var(--red);color:#fff;border-radius:4px">MISSING</span></div>')
+      +'</div></div>'
+  })
+  h+='</div>'
+  $('idcPhGrid').innerHTML=h
+  // Pager
+  let pg='<div style="display:flex;align-items:center;gap:8px;justify-content:center;flex-wrap:wrap">'
+  pg+='<button class="btn btn-ghost btn-xs" onclick="idcPhGo(1)" '+((_phPage<=1)?'disabled':'')+'>«</button>'
+  pg+='<button class="btn btn-ghost btn-xs" onclick="idcPhGo('+(_phPage-1)+')" '+((_phPage<=1)?'disabled':'')+'>‹ Prev</button>'
+  pg+=' Page <b>'+_phPage+'</b> of '+totalPages+' '
+  pg+='<button class="btn btn-ghost btn-xs" onclick="idcPhGo('+(_phPage+1)+')" '+((_phPage>=totalPages)?'disabled':'')+'>Next ›</button>'
+  pg+='<button class="btn btn-ghost btn-xs" onclick="idcPhGo('+totalPages+')" '+((_phPage>=totalPages)?'disabled':'')+'>»</button>'
+  pg+=' <span style="margin-left:8px;font-size:11px;color:var(--ink-faint)">('+_phFiltered.length+' students, '+(start+1)+'–'+Math.min(start+PH_PER_PAGE,_phFiltered.length)+')</span>'
+  pg+='</div>'
+  $('idcPhPager').innerHTML=pg
+}
+function idcPhGo(p){
+  const totalPages=Math.max(1,Math.ceil(_phFiltered.length/PH_PER_PAGE))
+  _phPage=Math.max(1,Math.min(p,totalPages))
+  idcPhRender()
 }
 
 async function loadIdCards(){
