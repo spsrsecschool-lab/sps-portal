@@ -1452,10 +1452,11 @@ tbody tr:hover td{background:var(--lav-50)}
 
       <!-- Photos Tab -->
       <div id="ict-photos" style="display:none">
-        <div class="form-row" style="margin-bottom:10px">
+        <div class="form-row" style="margin-bottom:10px;align-items:flex-end">
           <div class="fg" style="max-width:160px"><label>Class</label><select id="idcPhClass" onchange="idcPhClassChange()"><option value="">Select Class</option></select></div>
           <div class="fg" style="max-width:140px"><label>Section</label><select id="idcPhSection" onchange="idcPhFetch()"><option value="all">All Sections</option></select></div>
           <div class="fg" style="max-width:140px"><label>Filter</label><select id="idcPhFilter" onchange="idcPhApply()"><option value="all">All Students</option><option value="photo">Has Photo</option><option value="nophoto">No Photo</option></select></div>
+          <button class="btn btn-soft btn-sm" onclick="idcPhDownloadPDF()" id="idcPhDlBtn" style="display:none">Download PDF</button>
         </div>
         <div id="idcPhStats" style="font-size:12px;color:var(--ink-soft);margin-bottom:10px"></div>
         <div id="idcPhGrid"></div>
@@ -17994,15 +17995,17 @@ async function idcPhClassChange(){
 }
 async function idcPhFetch(){
   const cls=$('idcPhClass').value
-  if(!cls){_phAll=[];_phFiltered=[];$('idcPhGrid').innerHTML='<div style="color:var(--ink-faint);font-size:13px;padding:20px;text-align:center">Select a class to view student photos.</div>';$('idcPhStats').textContent='';$('idcPhPager').innerHTML='';return}
+  const dlBtn=$('idcPhDlBtn')
+  if(!cls){_phAll=[];_phFiltered=[];$('idcPhGrid').innerHTML='<div style="color:var(--ink-faint);font-size:13px;padding:20px;text-align:center">Select a class to view student photos.</div>';$('idcPhStats').textContent='';$('idcPhPager').innerHTML='';if(dlBtn)dlBtn.style.display='none';return}
   $('idcPhGrid').innerHTML='<div class="loading-row"><div class="spinner"></div></div>'
   const sec=$('idcPhSection').value
-  let q=sb.from('student_enrollments').select('enrollment_id,roll_no,s_no,section_id,students(student_id,full_name,father_name,photo_url),classes(name),class_sections(name)').eq('session_id',SESS?.session_id||'').eq('class_id',cls).eq('status','active').eq('relieved',false).order('s_no')
+  let q=sb.from('student_enrollments').select('enrollment_id,roll_no,s_no,section_id,students(student_id,full_name,father_name,address,photo_url),classes(name),class_sections(name)').eq('session_id',SESS?.session_id||'').eq('class_id',cls).eq('status','active').eq('relieved',false).order('s_no')
   if(sec&&sec!=='all')q=q.eq('section_id',sec)
   const{data,error}=await q.limit(2000)
   if(error){$('idcPhGrid').innerHTML='<div style="color:var(--red);padding:16px">'+esc(error.message)+'</div>';return}
   _phAll=(data||[]).filter(e=>e.students).sort((a,b)=>(a.s_no||9999)-(b.s_no||9999))
   _phPage=1
+  if(dlBtn)dlBtn.style.display=_phAll.length?'':'none'
   idcPhApply()
 }
 function idcPhApply(){
@@ -18025,30 +18028,35 @@ function idcPhRender(){
   const start=(_phPage-1)*PH_PER_PAGE
   const pageItems=_phFiltered.slice(start,start+PH_PER_PAGE)
   if(!pageItems.length){$('idcPhGrid').innerHTML='<div style="color:var(--ink-faint);font-size:13px;padding:20px;text-align:center">No students match the filter.</div>';$('idcPhPager').innerHTML='';return}
-  let h='<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px">'
-  pageItems.forEach(e=>{
+  let h='<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px">'
+  pageItems.forEach((e,idx)=>{
     const s=e.students
     const hasPhoto=!!s.photo_url
+    const cardId='phCard_'+idx
     const photoHTML=hasPhoto
-      ?'<img src="'+R2.url(s.photo_url)+'" style="width:80px;height:96px;object-fit:cover;border-radius:8px;border:2px solid var(--line);flex-shrink:0" loading="lazy">'
-      :'<div style="width:80px;height:96px;border-radius:8px;border:2px dashed var(--line);display:flex;align-items:center;justify-content:center;color:var(--ink-faint);font-size:10px;text-align:center;flex-shrink:0;background:var(--wash,#f5f5f5)">No Photo</div>'
-    h+='<div style="display:flex;gap:12px;align-items:center;padding:10px;background:var(--paper,#fff);border:1px solid var(--line);border-radius:10px">'
+      ?'<img src="'+R2.url(s.photo_url)+'" style="width:100px;height:120px;object-fit:cover;border-radius:8px;border:2px solid var(--line);flex-shrink:0" loading="lazy">'
+      :'<div style="width:100px;height:120px;border-radius:8px;border:2px dashed var(--line);display:flex;align-items:center;justify-content:center;color:var(--ink-faint);font-size:11px;text-align:center;flex-shrink:0;background:var(--wash,#f5f5f5)">Drop photo<br>here</div>'
+    h+='<div id="'+cardId+'" class="ph-card" data-sid="'+s.student_id+'" data-eid="'+e.enrollment_id+'" style="display:flex;gap:14px;align-items:center;padding:12px;background:var(--paper,#fff);border:1px solid var(--line);border-radius:10px;transition:border-color .15s,box-shadow .15s;position:relative"'
+      +' ondragover="event.preventDefault();this.style.borderColor=\'var(--indigo)\';this.style.boxShadow=\'0 0 8px rgba(79,142,247,.3)\'"'
+      +' ondragleave="this.style.borderColor=\'var(--line)\';this.style.boxShadow=\'none\'"'
+      +' ondrop="idcPhDrop(event,this)">'
       +photoHTML
-      +'<div style="min-width:0">'
-      +'<div style="font-weight:600;font-size:13px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+esc(s.full_name)+'</div>'
-      +'<div style="font-size:11px;color:var(--ink-soft);margin-top:2px">'+esc(s.father_name||'—')+'</div>'
-      +'<div style="font-size:10px;color:var(--ink-faint);margin-top:4px">'
-      +(e.s_no?'S.No: '+e.s_no:'')
-      +(e.roll_no?' · Roll: '+e.roll_no:'')
+      +'<div style="min-width:0;flex:1">'
+      +'<div style="font-weight:600;font-size:14px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+esc(s.full_name)+'</div>'
+      +'<div style="font-size:12px;color:var(--ink-soft);margin-top:3px">'+esc(s.father_name||'—')+'</div>'
+      +'<div style="font-size:11px;color:var(--ink-faint);margin-top:4px">'
+      +(e.roll_no?'Roll: '+e.roll_no:'')
       +' · '+esc((e.classes?.name||'')+(e.class_sections?.name?'-'+e.class_sections.name:''))
       +'</div>'
-      +(hasPhoto?'<div style="margin-top:3px"><span style="font-size:9px;padding:2px 6px;background:var(--green);color:#fff;border-radius:4px">UPLOADED</span></div>'
-        :'<div style="margin-top:3px"><span style="font-size:9px;padding:2px 6px;background:var(--red);color:#fff;border-radius:4px">MISSING</span></div>')
+      +'<div style="margin-top:5px;display:flex;gap:6px;align-items:center;flex-wrap:wrap">'
+      +(hasPhoto?'<span style="font-size:9px;padding:2px 6px;background:var(--green);color:#fff;border-radius:4px">UPLOADED</span>'
+        +'<button class="btn btn-ghost" style="font-size:9px;padding:1px 6px;color:var(--warn-dark,#c0392b);border-color:var(--warn,#e74c3c)" onclick="idcPhRemove(\''+s.student_id+'\')">✕ Remove</button>'
+        :'<span style="font-size:9px;padding:2px 6px;background:var(--red);color:#fff;border-radius:4px">MISSING</span>')
+      +'</div>'
       +'</div></div>'
   })
   h+='</div>'
   $('idcPhGrid').innerHTML=h
-  // Pager
   let pg='<div style="display:flex;align-items:center;gap:8px;justify-content:center;flex-wrap:wrap">'
   pg+='<button class="btn btn-ghost btn-xs" onclick="idcPhGo(1)" '+((_phPage<=1)?'disabled':'')+'>«</button>'
   pg+='<button class="btn btn-ghost btn-xs" onclick="idcPhGo('+(_phPage-1)+')" '+((_phPage<=1)?'disabled':'')+'>‹ Prev</button>'
@@ -18063,6 +18071,114 @@ function idcPhGo(p){
   const totalPages=Math.max(1,Math.ceil(_phFiltered.length/PH_PER_PAGE))
   _phPage=Math.max(1,Math.min(p,totalPages))
   idcPhRender()
+}
+async function idcPhDrop(ev,card){
+  ev.preventDefault()
+  card.style.borderColor='var(--line)';card.style.boxShadow='none'
+  const file=ev.dataTransfer.files[0]
+  if(!file||!/^image\//.test(file.type)){toast('Drop an image file','error');return}
+  const sid=card.dataset.sid
+  if(!sid)return
+  card.style.opacity='.5'
+  try{
+    // cleanup old photos
+    try{
+      const{data:old}=await R2.list('student-photos',{search:sid})
+      const del=(old||[]).filter(f=>f.name.startsWith(sid+'.')).map(f=>f.key||('student-photos/'+f.name))
+      if(del.length)await R2.remove(del)
+      const{data:legacy}=await R2.list('students/'+sid)
+      const ldel=(legacy||[]).map(f=>f.key||('students/'+sid+'/'+f.name))
+      if(ldel.length)await R2.remove(ldel)
+    }catch(_){}
+    const ext=(file.name.split('.').pop()||'jpg').toLowerCase()
+    const path='student-photos/'+sid+'.'+ext
+    const{error:upErr}=await R2.upload(path,file,{upsert:true})
+    if(upErr)throw upErr
+    const{data:{publicUrl}}=R2.getPublicUrl(path)
+    const{error:dbErr}=await sb.from('students').update({photo_url:publicUrl+'&t='+Date.now()}).eq('student_id',sid)
+    if(dbErr)throw dbErr
+    const rec=_phAll.find(e=>e.students.student_id===sid)
+    if(rec)rec.students.photo_url=publicUrl+'&t='+Date.now()
+    toast('Photo uploaded','success')
+    idcPhApply()
+  }catch(e){toast('Upload failed: '+(e.message||e),'error')}
+  card.style.opacity='1'
+}
+async function idcPhRemove(sid){
+  if(!confirm('Remove this photo? This cannot be undone.'))return
+  try{
+    const rec=_phAll.find(e=>e.students.student_id===sid)
+    const photoUrl=rec?.students?.photo_url
+    if(photoUrl){
+      try{const p=R2.extractPath(photoUrl);if(p)await R2.remove([p])}catch(_){}
+      try{
+        const{data:old}=await R2.list('student-photos',{search:sid})
+        const del=(old||[]).filter(f=>f.name.startsWith(sid+'.')).map(f=>f.key||('student-photos/'+f.name))
+        if(del.length)await R2.remove(del)
+      }catch(_){}
+    }
+    await sb.from('students').update({photo_url:null}).eq('student_id',sid)
+    if(rec)rec.students.photo_url=null
+    toast('Photo removed','success')
+    idcPhApply()
+  }catch(e){toast('Remove failed: '+(e.message||e),'error')}
+}
+async function idcPhDownloadPDF(){
+  if(!_phFiltered.length){toast('No students to export','info');return}
+  if(!window.jspdf)await loadScript('https://cdn.jsdelivr.net/npm/jspdf@2/dist/jspdf.umd.min.js')
+  const{jsPDF}=window.jspdf
+  const doc=new jsPDF({orientation:'portrait',unit:'mm',format:'a4'})
+  const pw=210,ph=297,mx=6,my=8
+  const cw=pw-2*mx
+  const clsName=$('idcPhClass').selectedOptions[0]?.text||''
+  const secName=$('idcPhSection').value!=='all'?('-'+($('idcPhSection').selectedOptions[0]?.text||'')):'(All Sections)'
+  const headerText='Class '+clsName+' '+secName+' — Student Photos'
+  const cols=[18,50,50,52]// roll,name,father,address
+  const imgCol=cw-cols.reduce((s,c)=>s+c,0)
+  const rowH=22,hdrH=8
+  const drawHeader=(pg)=>{
+    doc.setFontSize(12);doc.setFont(undefined,'bold')
+    doc.text(headerText,pw/2,my+4,{align:'center'})
+    doc.setDrawColor(100);doc.line(mx,my+6,pw-mx,my+6)
+    doc.setFontSize(8);doc.setFont(undefined,'bold')
+    let x=mx
+    ;['Roll No.','Name','Father\'s Name','Address','Photo'].forEach((t,i)=>{
+      const w=i<4?cols[i]:imgCol
+      doc.text(t,x+1,my+6+hdrH-2);x+=w
+    })
+    doc.line(mx,my+6+hdrH,pw-mx,my+6+hdrH)
+  }
+  const loadImg=(url)=>new Promise(r=>{const img=new Image();img.crossOrigin='anonymous';img.onload=()=>r(img);img.onerror=()=>r(null);img.src=url})
+  let page=0,y=0
+  const startPage=()=>{if(page>0)doc.addPage();page++;drawHeader(page);y=my+6+hdrH}
+  startPage()
+  toast('Generating PDF… this may take a moment','info')
+  for(const e of _phFiltered){
+    if(y+rowH>ph-my){startPage()}
+    const s=e.students
+    doc.setFontSize(8);doc.setFont(undefined,'normal');doc.setTextColor(40)
+    let x=mx
+    doc.text(String(e.roll_no||'—'),x+1,y+6);x+=cols[0]
+    doc.text((s.full_name||'—').substring(0,28),x+1,y+6);x+=cols[1]
+    doc.text((s.father_name||'—').substring(0,28),x+1,y+6);x+=cols[2]
+    const addr=(s.address||'').trim()
+    if(addr){
+      const lines=doc.splitTextToSize(addr,cols[3]-2)
+      doc.text(lines.slice(0,3),x+1,y+6)
+    }else{doc.setTextColor(180);doc.text('—',x+1,y+6);doc.setTextColor(40)}
+    x+=cols[3]
+    if(s.photo_url){
+      try{
+        const img=await loadImg(R2.url(s.photo_url))
+        if(img){doc.addImage(img,'JPEG',x+1,y+1,imgCol-2,rowH-2)}
+      }catch(_){}
+    }
+    doc.setDrawColor(220);doc.line(mx,y+rowH,pw-mx,y+rowH)
+    y+=rowH
+  }
+  const fname=clsName.replace(/\s+/g,'_')+(secName!=='(All Sections)'?secName:'')+'_Photos'
+  doc.save(fname+'.pdf')
+  toast('PDF downloaded','success')
 }
 
 async function loadIdCards(){
