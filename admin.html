@@ -5125,17 +5125,31 @@ async function loadStudentNotes(){
   rows.forEach(e=>{
     const s=e.students||{}
     const classSec=(e.classes?.name||'')+(e.class_sections?.name?' — '+e.class_sections.name:'')
+    const affOn=!!s.affidavit_required
+    const affBtn='<button onclick="toggleAffFromNotes(\''+esc(s.student_id)+'\',this)" style="margin-left:auto;border:1.5px solid '+(affOn?'#B45309':'var(--line)')+';background:'+(affOn?'#FEF3C7':'var(--lav-50)')+';color:'+(affOn?'#92400E':'var(--ink-faint)')+';font-size:10px;font-weight:700;padding:3px 10px;border-radius:999px;cursor:pointer;white-space:nowrap" title="Toggle Affidavit Required">'+(affOn?'Affidavit Required':'Mark Affidavit')+'</button>'
     html+='<div class="card" style="padding:14px;margin-bottom:8px"><div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">'
       +(e.roll_no?'<span style="background:var(--lav-100);color:var(--indigo-dark);font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:999px">Roll '+e.roll_no+'</span>':'')
       +'<span style="font-weight:700;font-size:13.5px">'+esc(s.full_name||'—')+'</span>'
       +'<span style="color:var(--ink-soft);font-size:12px">s/o '+esc(s.father_name||'—')+'</span>'
-      +(classSec?'<span style="color:var(--ink-faint);font-size:11px;margin-left:auto">'+esc(classSec)+'</span>':'')
+      +(classSec?'<span style="color:var(--ink-faint);font-size:11px">'+esc(classSec)+'</span>':'')
+      +affBtn
       +'</div>'
       +(s.notes?'<div style="font-size:12.5px;color:#713F12;background:#FEF9C3;border:1px solid #FACC15;padding:8px 12px;border-radius:var(--radius-sm);white-space:pre-wrap;line-height:1.5;margin-bottom:'+(s.admin_notes?'6px':'0')+'"><strong style="font-size:11px;text-transform:uppercase;letter-spacing:.04em">Teacher Notes</strong><br>'+esc(s.notes)+'</div>':'')
       +(s.admin_notes?'<div style="font-size:12.5px;color:#1E3A5F;background:#DBEAFE;border:1px solid #93C5FD;padding:8px 12px;border-radius:var(--radius-sm);white-space:pre-wrap;line-height:1.5"><strong style="font-size:11px;text-transform:uppercase;letter-spacing:.04em">Admin Notes</strong><br>'+esc(s.admin_notes)+'</div>':'')
       +'</div>'
   })
   if($body)$body.innerHTML=html
+}
+async function toggleAffFromNotes(studentId,btn){
+  const{data:cur}=await sb.from('students').select('affidavit_required').eq('student_id',studentId).single()
+  const newVal=!cur?.affidavit_required
+  const{error}=await sb.from('students').update({affidavit_required:newVal}).eq('student_id',studentId)
+  if(error){showToast('Error: '+error.message,'error');return}
+  btn.style.border='1.5px solid '+(newVal?'#B45309':'var(--line)')
+  btn.style.background=newVal?'#FEF3C7':'var(--lav-50)'
+  btn.style.color=newVal?'#92400E':'var(--ink-faint)'
+  btn.textContent=newVal?'Affidavit Required':'Mark Affidavit'
+  showToast(newVal?'Marked as Affidavit Required':'Affidavit requirement removed','success')
 }
 // ═══════════ AFFIDAVIT TAB ═══════════
 function populateAffClassFilter(){
