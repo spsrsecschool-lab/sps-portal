@@ -5356,69 +5356,85 @@ async function generateAffidavitPDF(studentId){
   }
   const{jsPDF}=window.jspdf
   const doc=new jsPDF({orientation:'portrait',unit:'mm',format:'a4'})
-  const pw=210,ph=297,mx=25
+  const pw=210,ph=297,mx=20
   const cw=pw-2*mx
-  let y=35
+  const fs=11,lh=5.2
+  let y=30
   // Title
-  doc.setFontSize(18);doc.setFont('times','bold');doc.setTextColor(0)
+  doc.setFontSize(14);doc.setFont('times','bolditalic');doc.setTextColor(0)
   doc.text('AFFIDAVIT',pw/2,y,{align:'center'})
-  doc.setLineWidth(0.5);doc.line(pw/2-22,y+2,pw/2+22,y+2)
-  y+=16
-  // Body text
-  doc.setFontSize(12);doc.setFont('times','normal');doc.setTextColor(0)
+  doc.setLineWidth(0.4);doc.line(pw/2-18,y+1.5,pw/2+18,y+1.5)
+  y+=12
+  // Opening line
+  doc.setFontSize(fs);doc.setFont('times','normal')
   const bodyLine1='I, '+deponentName.toUpperCase()+' '+deponentRel+' '+dpParent.toUpperCase()+' R/o '+addr.toUpperCase()+', do hereby solemnly affirm & declare as under:'
   const lines1=doc.splitTextToSize(bodyLine1,cw)
-  doc.text(lines1,mx,y);y+=lines1.length*6+8
-  // Points
-  const points=[]
-  const boldPts=new Set([0,3])
-  points.push('That '+newName.toUpperCase()+' is my real '+childWord+'.')
-  points.push('That to the best of my knowledge '+hisHer+' date of birth is '+newDob+'.')
-  points.push('That my said '+childWord+' is studying in '+className+' Class this year.')
-  if(behalf==='father'){
-    points.push('That '+hisHer+' mother\'s name is '+newMother.toUpperCase()+'.')
-  }else{
-    points.push('That '+hisHer+' father\'s name is '+newFather.toUpperCase()+'.')
+  doc.text(lines1,mx,y);y+=lines1.length*lh+6
+  // Helper: print a line with specific words bold
+  function mixedLine(x,yy,text,boldWords){
+    doc.setFontSize(fs)
+    let cx=x
+    const parts=text.split(new RegExp('('+boldWords.map(w=>w.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|')+')'))
+    parts.forEach(p=>{
+      if(!p)return
+      const isBold=boldWords.includes(p)
+      doc.setFont('times',isBold?'bold':'normal')
+      doc.text(p,cx,yy)
+      cx+=doc.getTextWidth(p)
+    })
+    doc.setFont('times','normal')
   }
-  let changeText='That earlier my '+childWord+'\'s name '+oldName.toUpperCase()
-  if(oldDob)changeText+=' (DOB: '+oldDob+')'
-  changeText+=' & my name '+deponentName.toUpperCase()
-  changeText+=', '+motherFatherWord+' '+otherParentOld.toUpperCase()+' be changed as follows:-'
-  points.push(changeText)
-  points.forEach((pt,i)=>{
-    const isBold=boldPts.has(i)
-    doc.setFont('times',isBold?'bold':'normal');doc.setFontSize(12)
-    const prefix=(i+1)+'. '
-    const ptLines=doc.splitTextToSize(prefix+pt,cw-8)
-    ptLines.forEach(l=>{doc.text(l,mx+8,y);y+=6})
-    y+=3
+  // Points 1-5
+  const pIndent=mx+5
+  const pW=cw-5
+  // Point 1
+  const bw1=[newName.toUpperCase()]
+  const p1='1. That '+newName.toUpperCase()+' is my real '+childWord+'.'
+  mixedLine(pIndent,y,p1,bw1);y+=lh+1.5
+  // Point 2
+  const p2='2. That to the best of my knowledge '+hisHer+' date of birth is '+newDob+'.'
+  mixedLine(pIndent,y,p2,[newDob]);y+=lh+1.5
+  // Point 3
+  const p3='3. That my said '+childWord+' is studying in '+className+' Class this year.'
+  mixedLine(pIndent,y,p3,[className]);y+=lh+1.5
+  // Point 4
+  const p4Parent=behalf==='father'?newMother.toUpperCase():newFather.toUpperCase()
+  const p4Label=behalf==='father'?'mother\'s':'father\'s'
+  const p4='4. That '+hisHer+' '+p4Label+' name is '+p4Parent+' .'
+  mixedLine(pIndent,y,p4,[p4Parent]);y+=lh+1.5
+  // Point 5 (may wrap)
+  let p5='5. That earlier my '+childWord+'\'s name '+oldName.toUpperCase()
+  if(oldDob)p5+=' (DOB: '+oldDob+')'
+  p5+=' & my name '+deponentName.toUpperCase()+', '+motherFatherWord+' '+otherParentOld.toUpperCase()+' be changed as follows:-'
+  doc.setFont('times','normal');doc.setFontSize(fs)
+  const p5Lines=doc.splitTextToSize(p5,pW)
+  p5Lines.forEach(l=>{
+    const bolds=[oldName.toUpperCase(),deponentName.toUpperCase(),otherParentOld.toUpperCase()]
+    if(oldDob)bolds.push(oldDob)
+    mixedLine(pIndent,y,l,bolds);y+=lh
   })
-  y+=6
-  // New details block
-  doc.setFont('times','bold');doc.setFontSize(12)
-  const detailLines=[
-    "STUDENT'S NAME: "+newName.toUpperCase(),
-    "STUDENT'S DOB: "+newDob,
-    "FATHER'S NAME: "+newFather.toUpperCase(),
-    "MOTHER'S NAME: "+newMother.toUpperCase()
-  ]
-  detailLines.forEach(l=>{
-    doc.text(l,mx+25,y);y+=7.5
-  })
-  y+=6
-  doc.setFont('times','normal');doc.setFontSize(12)
-  doc.text('in '+hisHer+' future school record.',mx,y);y+=18
+  y+=8
+  // Details block
+  doc.setFont('times','bold');doc.setFontSize(fs)
+  const dIndent=mx+20
+  doc.text("STUDENT'S NAME: "+newName.toUpperCase(),dIndent,y);y+=lh+1.5
+  doc.text("STUDENT'S DOB: "+newDob,dIndent,y);y+=lh+1.5
+  doc.text("FATHER'S NAME:"+newFather.toUpperCase(),dIndent,y);y+=lh+1.5
+  doc.text("MOTHER'S NAME:"+newMother.toUpperCase(),dIndent,y);y+=lh+5
+  // "in future school record"
+  doc.setFont('times','normal');doc.setFontSize(fs)
+  doc.text('in '+hisHer+' future school record.',mx,y);y+=14
   // Deponent
-  doc.setFont('times','bold');doc.setFontSize(12)
-  doc.text('DEPONENT',pw-mx,y,{align:'right'});y+=22
+  doc.setFont('times','bold');doc.setFontSize(fs)
+  doc.text('DEPONENT',pw-mx,y,{align:'right'});y+=16
   // Verification
-  doc.setFont('times','bold');doc.setFontSize(12)
-  doc.text('VERIFICATION:-',mx,y);y+=8
+  doc.setFont('times','bold');doc.setFontSize(fs)
+  doc.text('VERIFICATION:-',mx,y);y+=lh+1
   doc.setFont('times','normal')
   const vText='Verified that the contents of the above affidavit are true and correct to the best of my knowledge and belief and nothing has been concealed therein.'
   const vLines=doc.splitTextToSize(vText,cw)
-  doc.text(vLines,mx,y);y+=vLines.length*6+6
-  doc.text('Verified at Faridabad on dt. '+dateStr,mx,y);y+=18
+  doc.text(vLines,mx,y);y+=vLines.length*lh+2
+  doc.text('Verified at Faridabad on dt. '+dateStr,mx,y);y+=14
   // Deponent again
   doc.setFont('times','bold')
   doc.text('DEPONENT',pw-mx,y,{align:'right'})
