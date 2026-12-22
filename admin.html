@@ -961,6 +961,7 @@ tbody tr:hover td{background:var(--lav-50)}
         <div class="search-bar" style="margin-bottom:14px">
           <div class="fg" style="max-width:160px"><label>Class</label><select id="notesClassFilter" onchange="loadNotesSections();loadStudentNotes()"><option value="">All Classes</option></select></div>
           <div class="fg" id="notesSectionFilter_fg" style="display:none;max-width:140px"><label>Section</label><select id="notesSectionFilter" onchange="loadStudentNotes()"><option value="">All sections</option></select></div>
+          <div class="fg" style="max-width:220px"><label>Search</label><input type="text" id="notesSearch" placeholder="Name, father, note..." oninput="filterNotesCards()"></div>
         </div>
         <div id="notesCount" style="font-size:12.5px;color:var(--ink-soft);font-weight:600;margin-bottom:10px"></div>
         <div id="notesBody"><div class="loading-row"><div class="spinner"></div></div></div>
@@ -969,6 +970,7 @@ tbody tr:hover td{background:var(--lav-50)}
         <div class="search-bar" style="margin-bottom:14px">
           <div class="fg" style="max-width:160px"><label>Class</label><select id="affClassFilter" onchange="loadAffSections();loadAffidavitTab()"><option value="">All Classes</option></select></div>
           <div class="fg" id="affSectionFilter_fg" style="display:none;max-width:140px"><label>Section</label><select id="affSectionFilter" onchange="loadAffidavitTab()"><option value="">All sections</option></select></div>
+          <div class="fg" style="max-width:220px"><label>Search</label><input type="text" id="affSearch" placeholder="Name, father..." oninput="filterAffCards()"></div>
           <div class="fg" style="max-width:160px"><label>Status</label><select id="affStatusFilter" onchange="loadAffidavitTab()"><option value="">All</option><option value="pending">Pending</option><option value="details_entered">Details Entered</option><option value="generated">Generated</option><option value="uploaded">Uploaded</option><option value="completed">Completed</option></select></div>
         </div>
         <div id="affStats" style="display:flex;gap:10px;margin-bottom:16px;flex-wrap:wrap">
@@ -5127,7 +5129,8 @@ async function loadStudentNotes(){
     const classSec=(e.classes?.name||'')+(e.class_sections?.name?' — '+e.class_sections.name:'')
     const affOn=!!s.affidavit_required
     const affBtn='<button onclick="toggleAffFromNotes(\''+esc(s.student_id)+'\',this)" style="margin-left:auto;border:1.5px solid '+(affOn?'#B45309':'var(--line)')+';background:'+(affOn?'#FEF3C7':'var(--lav-50)')+';color:'+(affOn?'#92400E':'var(--ink-faint)')+';font-size:10px;font-weight:700;padding:3px 10px;border-radius:999px;cursor:pointer;white-space:nowrap" title="Toggle Affidavit Required">'+(affOn?'Affidavit Required':'Mark Affidavit')+'</button>'
-    html+='<div class="card" style="padding:14px;margin-bottom:8px"><div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">'
+    const searchData=[s.full_name,s.father_name,s.notes,s.admin_notes,classSec].filter(Boolean).join(' ').toLowerCase()
+    html+='<div class="card notes-card" data-search="'+esc(searchData)+'" style="padding:14px;margin-bottom:8px"><div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">'
       +(e.roll_no?'<span style="background:var(--lav-100);color:var(--indigo-dark);font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:999px">Roll '+e.roll_no+'</span>':'')
       +'<a href="#" onclick="event.preventDefault();openProfile(\''+esc(e.enrollment_id)+'\')" style="font-weight:700;font-size:13.5px;color:var(--indigo);text-decoration:none">'+esc(s.full_name||'—')+'</a>'
       +'<span style="color:var(--ink-soft);font-size:12px">s/o '+esc(s.father_name||'—')+'</span>'
@@ -5150,6 +5153,14 @@ async function toggleAffFromNotes(studentId,btn){
   btn.style.color=newVal?'#92400E':'var(--ink-faint)'
   btn.textContent=newVal?'Affidavit Required':'Mark Affidavit'
   showToast(newVal?'Marked as Affidavit Required':'Affidavit requirement removed','success')
+}
+function filterNotesCards(){
+  const q=($('notesSearch')?.value||'').toLowerCase().trim()
+  document.querySelectorAll('.notes-card').forEach(c=>{c.style.display=(!q||c.dataset.search.includes(q))?'':'none'})
+}
+function filterAffCards(){
+  const q=($('affSearch')?.value||'').toLowerCase().trim()
+  document.querySelectorAll('.aff-card').forEach(c=>{c.style.display=(!q||c.dataset.search.includes(q))?'':'none'})
 }
 // ═══════════ AFFIDAVIT TAB ═══════════
 function populateAffClassFilter(){
@@ -5212,7 +5223,8 @@ async function loadAffidavitTab(){
     const classSec=(e.classes?.name||'')+(e.class_sections?.name?' — '+e.class_sections.name:'')
     const stColors={pending:'#EF4444',details_entered:'#F59E0B',generated:'#3B82F6',uploaded:'#8B5CF6',completed:'#22C55E'}
     const stLabels={pending:'Pending',details_entered:'Details Entered',generated:'Generated',uploaded:'Uploaded',completed:'Completed'}
-    html+='<div class="card" style="padding:14px;margin-bottom:8px"><div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap">'
+    const affSearchData=[s.full_name,s.father_name,s.mother_name,classSec].filter(Boolean).join(' ').toLowerCase()
+    html+='<div class="card aff-card" data-search="'+esc(affSearchData)+'" style="padding:14px;margin-bottom:8px"><div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap">'
       +(e.roll_no?'<span style="background:var(--lav-100);color:var(--indigo-dark);font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:999px">Roll '+e.roll_no+'</span>':'')
       +'<span style="font-weight:700;font-size:13.5px">'+esc(s.full_name||'—')+'</span>'
       +'<span style="color:var(--ink-soft);font-size:12px">s/o '+esc(s.father_name||'—')+'</span>'
