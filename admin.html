@@ -18127,56 +18127,70 @@ async function idcPhDownloadPDF(){
   if(!_phFiltered.length){toast('No students to export','info');return}
   if(!window.jspdf)await loadScript('https://cdn.jsdelivr.net/npm/jspdf@2/dist/jspdf.umd.min.js')
   const{jsPDF}=window.jspdf
-  const doc=new jsPDF({orientation:'portrait',unit:'mm',format:'a4'})
-  const pw=210,ph=297,mx=6,my=8
-  const cw=pw-2*mx
+  const doc=new jsPDF({orientation:'landscape',unit:'mm',format:'a4'})
+  const pw=297,ph=210,mx=8,my=8
   const clsName=$('idcPhClass').selectedOptions[0]?.text||''
-  const secName=$('idcPhSection').value!=='all'?('-'+($('idcPhSection').selectedOptions[0]?.text||'')):'(All Sections)'
+  const secName=$('idcPhSection').value!=='all'?(' - '+($('idcPhSection').selectedOptions[0]?.text||'')):'(All Sections)'
   const headerText='Class '+clsName+' '+secName+' — Student Photos'
-  const cols=[18,50,50,52]// roll,name,father,address
-  const imgCol=cw-cols.reduce((s,c)=>s+c,0)
-  const rowH=22,hdrH=8
-  const drawHeader=(pg)=>{
-    doc.setFontSize(12);doc.setFont(undefined,'bold')
-    doc.text(headerText,pw/2,my+4,{align:'center'})
-    doc.setDrawColor(100);doc.line(mx,my+6,pw-mx,my+6)
-    doc.setFontSize(8);doc.setFont(undefined,'bold')
-    let x=mx
-    ;['Roll No.','Name','Father\'s Name','Address','Photo'].forEach((t,i)=>{
-      const w=i<4?cols[i]:imgCol
-      doc.text(t,x+1,my+6+hdrH-2);x+=w
-    })
-    doc.line(mx,my+6+hdrH,pw-mx,my+6+hdrH)
+  const COLS=3,ROWS=3,PER_PAGE=9
+  const gap=6
+  const cellW=(pw-2*mx-(COLS-1)*gap)/COLS
+  const headerH=12
+  const cellH=(ph-2*my-headerH-(ROWS-1)*gap)/ROWS
+  const imgW=28,imgH=34
+  const drawHeader=()=>{
+    doc.setFontSize(16);doc.setFont(undefined,'bold');doc.setTextColor(30)
+    doc.text(headerText,pw/2,my+8,{align:'center'})
+    doc.setDrawColor(80);doc.setLineWidth(0.4);doc.line(mx,my+headerH-1,pw-mx,my+headerH-1)
   }
   const loadImg=(url)=>new Promise(r=>{const img=new Image();img.crossOrigin='anonymous';img.onload=()=>r(img);img.onerror=()=>r(null);img.src=url})
-  let page=0,y=0
-  const startPage=()=>{if(page>0)doc.addPage();page++;drawHeader(page);y=my+6+hdrH}
-  startPage()
   toast('Generating PDF… this may take a moment','info')
-  for(const e of _phFiltered){
-    if(y+rowH>ph-my){startPage()}
-    const s=e.students
-    doc.setFontSize(8);doc.setFont(undefined,'normal');doc.setTextColor(40)
-    let x=mx
-    doc.text(String(e.roll_no||'—'),x+1,y+6);x+=cols[0]
-    doc.text((s.full_name||'—').substring(0,28),x+1,y+6);x+=cols[1]
-    doc.text((s.father_name||'—').substring(0,28),x+1,y+6);x+=cols[2]
-    const addr=(s.address||'').trim()
-    if(addr){
-      const lines=doc.splitTextToSize(addr,cols[3]-2)
-      doc.text(lines.slice(0,3),x+1,y+6)
-    }else{doc.setTextColor(180);doc.text('—',x+1,y+6);doc.setTextColor(40)}
-    x+=cols[3]
-    if(s.photo_url){
-      try{
-        const img=await loadImg(R2.url(s.photo_url))
-        if(img){doc.addImage(img,'JPEG',x+1,y+1,imgCol-2,rowH-2)}
-      }catch(_){}
+  const totalPages=Math.ceil(_phFiltered.length/PER_PAGE)
+  for(let pg=0;pg<totalPages;pg++){
+    if(pg>0)doc.addPage()
+    drawHeader()
+    const pageItems=_phFiltered.slice(pg*PER_PAGE,(pg+1)*PER_PAGE)
+    for(let i=0;i<pageItems.length;i++){
+      const col=i%COLS,row=Math.floor(i/COLS)
+      const cx=mx+col*(cellW+gap)
+      const cy=my+headerH+row*(cellH+gap)
+      const e=pageItems[i],s=e.students
+      doc.setDrawColor(180);doc.setLineWidth(0.3)
+      doc.roundedRect(cx,cy,cellW,cellH,2,2,'S')
+      const imgX=cx+4,imgY=cy+4
+      if(s.photo_url){
+        try{
+          const img=await loadImg(R2.url(s.photo_url))
+          if(img){
+            const ar=img.naturalWidth/img.naturalHeight
+            let dw=imgW,dh=imgH
+            if(ar>imgW/imgH){dh=imgW/ar}else{dw=imgH*ar}
+            const ox=imgX+(imgW-dw)/2,oy=imgY+(imgH-dh)/2
+            doc.addImage(img,'JPEG',ox,oy,dw,dh)
+          }
+        }catch(_){}
+      }else{
+        doc.setDrawColor(200);doc.setFillColor(245,245,245)
+        doc.roundedRect(imgX,imgY,imgW,imgH,1,1,'FD')
+        doc.setFontSize(8);doc.setTextColor(180)
+        doc.text('No Photo',imgX+imgW/2,imgY+imgH/2+1,{align:'center'})
+      }
+      const tx=cx+4+imgW+5,maxTw=cellW-imgW-13
+      doc.setTextColor(30);doc.setFontSize(13);doc.setFont(undefined,'bold')
+      doc.text((s.full_name||'—').substring(0,24),tx,cy+12)
+      doc.setFontSize(11);doc.setFont(undefined,'normal');doc.setTextColor(80)
+      doc.text((s.father_name||'—').substring(0,26),tx,cy+19)
+      doc.setFontSize(10);doc.setTextColor(100)
+      doc.text('Roll: '+(e.roll_no||'—'),tx,cy+25)
+      const addr=(s.address||'').trim()
+      if(addr){
+        doc.setFontSize(9);doc.setTextColor(120)
+        const lines=doc.splitTextToSize(addr,maxTw)
+        doc.text(lines.slice(0,2),tx,cy+31)
+      }
     }
-    doc.setDrawColor(220);doc.line(mx,y+rowH,pw-mx,y+rowH)
-    y+=rowH
   }
-  const fname=clsName.replace(/\s+/g,'_')+(secName!=='(All Sections)'?secName:'')+'_Photos'
+  const fname=clsName.replace(/\s+/g,'_')+(secName!=='(All Sections)'?secName.replace(/\s+/g,''):'')+'_Photos'
   doc.save(fname+'.pdf')
   toast('PDF downloaded','success')
 }
