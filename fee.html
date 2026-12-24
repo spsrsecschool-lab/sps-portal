@@ -4130,9 +4130,11 @@ function renderRevenue(){
   })
 
   // Actual cash received per calendar month (from payment bundles date)
+  // Only count payments within this session's year: Apr sessYear to Mar sessYear+1
   const calMonthCollected={}
   const calMonthLabels=['Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec','Jan','Feb','Mar']
   calMonthLabels.forEach(m=>{calMonthCollected[m]=0})
+  const sessStartYear=viewSession?parseInt(viewSession):new Date().getFullYear()
   const bundlesSeen=new Set()
   payFiltered.forEach(p=>{
     if(bundlesSeen.has(p.bundleID))return
@@ -4143,6 +4145,10 @@ function renderRevenue(){
     if(!dt)return
     const d=new Date(dt)
     const mo=d.getMonth()
+    const yr=d.getFullYear()
+    // Apr-Dec must be sessStartYear, Jan-Mar must be sessStartYear+1
+    if(mo>=3&&yr!==sessStartYear)return
+    if(mo<=2&&yr!==sessStartYear+1)return
     const calMap={3:'Apr',4:'May',5:'Jun',6:'Jul',7:'Aug',8:'Sep',9:'Oct',10:'Nov',11:'Dec',0:'Jan',1:'Feb',2:'Mar'}
     const mk=calMap[mo]
     if(mk)calMonthCollected[mk]+=(+b.amount||0)
@@ -4197,12 +4203,21 @@ function renderRevMonthly(monthData,annExp,annCol,prevExp,prevCol,grandExp,grand
   const calLabels=['Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec','Jan','Feb','Mar']
   let html='<table><thead><tr><th>Month</th><th style="text-align:right" title="Total monthly tuition the school should receive from all active students for this month.">Expected (₹)</th><th style="text-align:right" title="All money that actually came into the school during this calendar month.\nIncludes: tuition (for any month), annual charges, previous balance — everything parents paid in this month.">Cash Received (₹)</th><th style="text-align:right" title="How much of this specific month\'s tuition has been paid.\nOnly counts payments allocated to this month\'s tuition head.">Tuition Paid (₹)</th><th style="text-align:right" title="Tuition still unpaid for this month.\n= Expected minus Tuition Paid.">Tuition Pending (₹)</th><th style="text-align:right" title="Percentage of this month\'s tuition that has been paid.\n= (Tuition Paid ÷ Expected) × 100">Rate</th></tr></thead><tbody>'
   let totalCash=0
+  // Determine current month index to dim future months
+  const now=new Date(),curMo=now.getMonth() // 0=Jan
+  const calMonthNums=[3,4,5,6,7,8,9,10,11,0,1,2] // Apr(3)..Mar(2)
+  const sYear=viewSession?parseInt(viewSession):now.getFullYear()
   MONTHS.forEach((m,i)=>{
     const e=monthData[m].expected,c=monthData[m].collected,o=e-c,r=e?Math.round(c/e*100):0
     const cashIn=calMonthCollected[calLabels[i]]||0
     totalCash+=cashIn
+    // Check if this month is in the future
+    const mNum=calMonthNums[i]
+    const mYear=mNum>=3?sYear:sYear+1
+    const isFuture=mYear>now.getFullYear()||(mYear===now.getFullYear()&&mNum>curMo)
     const color=r>=90?'#22C55E':r>=60?'#F59E0B':'#EF4444'
-    html+='<tr><td style="font-weight:600">'+m+'</td><td style="text-align:right">'+e.toLocaleString('en-IN')+'</td><td style="text-align:right;color:#3B82F6;font-weight:600">'+cashIn.toLocaleString('en-IN')+'</td><td style="text-align:right;color:#22C55E">'+c.toLocaleString('en-IN')+'</td><td style="text-align:right;color:#EF4444">'+(o>0?o.toLocaleString('en-IN'):'—')+'</td><td style="text-align:right"><span style="background:'+color+';color:#fff;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700">'+r+'%</span></td></tr>'
+    const dimStyle=isFuture?'opacity:0.4;font-style:italic':''
+    html+='<tr style="'+dimStyle+'"><td style="font-weight:600">'+m+(isFuture?' <span style="font-size:10px;color:var(--muted);font-style:italic">(upcoming)</span>':'')+'</td><td style="text-align:right">'+e.toLocaleString('en-IN')+'</td><td style="text-align:right;color:#3B82F6;font-weight:600">'+(isFuture?'—':cashIn.toLocaleString('en-IN'))+'</td><td style="text-align:right;color:#22C55E">'+c.toLocaleString('en-IN')+'</td><td style="text-align:right;color:#EF4444">'+(o>0?o.toLocaleString('en-IN'):'—')+'</td><td style="text-align:right"><span style="background:'+color+';color:#fff;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700">'+r+'%</span></td></tr>'
   })
   // Annual row
   const ar=annExp?Math.round(annCol/annExp*100):0
