@@ -4182,7 +4182,7 @@ function renderRevenue(){
   $('revBarLabels').innerHTML=labelHtml
 
   // Table based on view mode
-  if(viewMode==='monthly') renderRevMonthly(monthData,totalAnnualExpected,totalAnnualCollected,totalPrevExpected,totalPrevCollected,grandExpected,grandCollected)
+  if(viewMode==='monthly') renderRevMonthly(monthData,totalAnnualExpected,totalAnnualCollected,totalPrevExpected,totalPrevCollected,grandExpected,grandCollected,calMonthCollected)
   else if(viewMode==='classwise') renderRevClasswise(stuFiltered)
   else if(viewMode==='source') renderRevSource(payFiltered)
   else if(viewMode==='cashflow') renderRevCashflow(stuFiltered,payFiltered,calMonthCollected,grandExpected,grandCollected,monthData,totalAnnualExpected,totalPrevExpected)
@@ -4191,24 +4191,26 @@ function renderRevenue(){
 
 function fmtAmt(n){return n>=100000?(n/100000).toFixed(2)+'L':n>=1000?(n/1000).toFixed(1)+'K':n.toLocaleString('en-IN')}
 
-function renderRevMonthly(monthData,annExp,annCol,prevExp,prevCol,grandExp,grandCol){
-  let html='<table><thead><tr><th>Head</th><th style="text-align:right">Expected (₹)</th><th style="text-align:right">Collected (₹)</th><th style="text-align:right">Outstanding (₹)</th><th style="text-align:right">Rate</th></tr></thead><tbody>'
-  let runExp=0,runCol=0
-  MONTHS.forEach(m=>{
+function renderRevMonthly(monthData,annExp,annCol,prevExp,prevCol,grandExp,grandCol,calMonthCollected){
+  const calLabels=['Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec','Jan','Feb','Mar']
+  let html='<table><thead><tr><th>Month</th><th style="text-align:right">Expected (₹)</th><th style="text-align:right">Cash Received (₹)</th><th style="text-align:right">Tuition Paid (₹)</th><th style="text-align:right">Tuition Pending (₹)</th><th style="text-align:right">Rate</th></tr></thead><tbody>'
+  let totalCash=0
+  MONTHS.forEach((m,i)=>{
     const e=monthData[m].expected,c=monthData[m].collected,o=e-c,r=e?Math.round(c/e*100):0
-    runExp+=e;runCol+=c
+    const cashIn=calMonthCollected[calLabels[i]]||0
+    totalCash+=cashIn
     const color=r>=90?'#22C55E':r>=60?'#F59E0B':'#EF4444'
-    html+='<tr><td style="font-weight:600">'+m+'</td><td style="text-align:right">'+e.toLocaleString('en-IN')+'</td><td style="text-align:right;color:#22C55E">'+c.toLocaleString('en-IN')+'</td><td style="text-align:right;color:#EF4444">'+(o>0?o.toLocaleString('en-IN'):'—')+'</td><td style="text-align:right"><span style="background:'+color+';color:#fff;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700">'+r+'%</span></td></tr>'
+    html+='<tr><td style="font-weight:600">'+m+'</td><td style="text-align:right">'+e.toLocaleString('en-IN')+'</td><td style="text-align:right;color:#3B82F6;font-weight:600">'+cashIn.toLocaleString('en-IN')+'</td><td style="text-align:right;color:#22C55E">'+c.toLocaleString('en-IN')+'</td><td style="text-align:right;color:#EF4444">'+(o>0?o.toLocaleString('en-IN'):'—')+'</td><td style="text-align:right"><span style="background:'+color+';color:#fff;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700">'+r+'%</span></td></tr>'
   })
   // Annual row
   const ar=annExp?Math.round(annCol/annExp*100):0
-  html+='<tr style="background:var(--surface2)"><td style="font-weight:600">Annual Charges</td><td style="text-align:right">'+annExp.toLocaleString('en-IN')+'</td><td style="text-align:right;color:#22C55E">'+annCol.toLocaleString('en-IN')+'</td><td style="text-align:right;color:#EF4444">'+(annExp-annCol>0?(annExp-annCol).toLocaleString('en-IN'):'—')+'</td><td style="text-align:right"><span style="background:'+(ar>=90?'#22C55E':ar>=60?'#F59E0B':'#EF4444')+';color:#fff;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700">'+ar+'%</span></td></tr>'
+  html+='<tr style="background:var(--surface2)"><td style="font-weight:600">Annual Charges</td><td style="text-align:right">'+annExp.toLocaleString('en-IN')+'</td><td style="text-align:right;color:var(--muted)">—</td><td style="text-align:right;color:#22C55E">'+annCol.toLocaleString('en-IN')+'</td><td style="text-align:right;color:#EF4444">'+(annExp-annCol>0?(annExp-annCol).toLocaleString('en-IN'):'—')+'</td><td style="text-align:right"><span style="background:'+(ar>=90?'#22C55E':ar>=60?'#F59E0B':'#EF4444')+';color:#fff;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700">'+ar+'%</span></td></tr>'
   // Prev balance row
   const pr=prevExp?Math.round(prevCol/prevExp*100):0
-  html+='<tr style="background:var(--surface2)"><td style="font-weight:600">Previous Balance</td><td style="text-align:right">'+prevExp.toLocaleString('en-IN')+'</td><td style="text-align:right;color:#22C55E">'+prevCol.toLocaleString('en-IN')+'</td><td style="text-align:right;color:#EF4444">'+(prevExp-prevCol>0?(prevExp-prevCol).toLocaleString('en-IN'):'—')+'</td><td style="text-align:right"><span style="background:'+(pr>=90?'#22C55E':pr>=60?'#F59E0B':'#EF4444')+';color:#fff;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700">'+pr+'%</span></td></tr>'
+  html+='<tr style="background:var(--surface2)"><td style="font-weight:600">Previous Balance</td><td style="text-align:right">'+prevExp.toLocaleString('en-IN')+'</td><td style="text-align:right;color:var(--muted)">—</td><td style="text-align:right;color:#22C55E">'+prevCol.toLocaleString('en-IN')+'</td><td style="text-align:right;color:#EF4444">'+(prevExp-prevCol>0?(prevExp-prevCol).toLocaleString('en-IN'):'—')+'</td><td style="text-align:right"><span style="background:'+(pr>=90?'#22C55E':pr>=60?'#F59E0B':'#EF4444')+';color:#fff;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700">'+pr+'%</span></td></tr>'
   // Grand total
   const gr=grandExp?Math.round(grandCol/grandExp*100):0
-  html+='<tr style="font-weight:800;background:var(--accent);color:#fff"><td>GRAND TOTAL</td><td style="text-align:right">'+grandExp.toLocaleString('en-IN')+'</td><td style="text-align:right">'+grandCol.toLocaleString('en-IN')+'</td><td style="text-align:right">'+(grandExp-grandCol>0?(grandExp-grandCol).toLocaleString('en-IN'):'—')+'</td><td style="text-align:right"><span style="background:rgba(255,255,255,.25);padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700">'+gr+'%</span></td></tr>'
+  html+='<tr style="font-weight:800;background:var(--accent);color:#fff"><td>GRAND TOTAL</td><td style="text-align:right">'+grandExp.toLocaleString('en-IN')+'</td><td style="text-align:right">'+totalCash.toLocaleString('en-IN')+'</td><td style="text-align:right">'+grandCol.toLocaleString('en-IN')+'</td><td style="text-align:right">'+(grandExp-grandCol>0?(grandExp-grandCol).toLocaleString('en-IN'):'—')+'</td><td style="text-align:right"><span style="background:rgba(255,255,255,.25);padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700">'+gr+'%</span></td></tr>'
   html+='</tbody></table>'
   $('revTable').innerHTML=html
 }
