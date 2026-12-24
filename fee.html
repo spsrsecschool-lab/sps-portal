@@ -4107,13 +4107,13 @@ function renderRevenue(){
   let totalPrevExpected=0,totalPrevCollected=0
 
   stuFiltered.forEach(stu=>{
-    const fm=FEEM[stu.class_id]
-    const streamKey=stu.stream_id||'_'
-    const fee=fm?(fm[streamKey]||fm['_']):null
-    if(!fee)return
-    const perMonth=stu.tuitionOverride!=null?+stu.tuitionOverride:fee.tuition
-    MONTHS.forEach(m=>{monthData[m].expected+=perMonth})
-    totalAnnualExpected+=fee.annual
+    MONTHS.forEach((m,mi)=>{
+      const mt=monthlyTuitionForMonth(stu,mi)
+      const waived=getWaivedAmount(stu,m)
+      monthData[m].expected+=Math.max(0,mt-waived)
+    })
+    const annWaived=getWaivedAmount(stu,HEAD_ANNUAL)
+    totalAnnualExpected+=Math.max(0,getAnnualCharge(stu)-annWaived)
     totalPrevExpected+=(stu.prevBalance||0)
   })
 
@@ -4168,7 +4168,7 @@ function renderRevenue(){
 
   // Stats cards
   $('revStatsGrid').innerHTML=
-    '<div class="card stat-card" title="Total fees the school should receive this year from all active students.\nIncludes: Monthly tuition (×12 months) + Annual charges + Previous balance carried over."><div class="stat-value" style="color:var(--accent)">₹'+fmtAmt(grandExpected)+'</div><div class="stat-label">Total Expected</div></div>'+
+    '<div class="card stat-card" title="Total fees the school should receive this year from all active students.\nIncludes: Monthly tuition (×12 months) + Annual charges + Previous balance.\nWaivers and sibling discounts are already subtracted."><div class="stat-value" style="color:var(--accent)">₹'+fmtAmt(grandExpected)+'</div><div class="stat-label">Total Expected</div></div>'+
     '<div class="card stat-card" title="Total fees that have been paid by parents so far.\nIncludes: Tuition for each month, annual charges, and previous balance — all heads combined."><div class="stat-value" style="color:#22C55E">₹'+fmtAmt(grandCollected)+'</div><div class="stat-label">Total Collected (Allocated)</div></div>'+
     '<div class="card stat-card" title="Fees still pending from parents.\n= Total Expected minus Total Collected."><div class="stat-value" style="color:#EF4444">₹'+fmtAmt(shortfall)+'</div><div class="stat-label">Outstanding</div></div>'+
     '<div class="card stat-card" title="What percentage of expected fees has been collected.\n= (Total Collected ÷ Total Expected) × 100"><div class="stat-value" style="color:'+(collectionRate>=80?'#22C55E':collectionRate>=50?'#F59E0B':'#EF4444')+'">'+collectionRate+'%</div><div class="stat-label">Collection Rate</div></div>'+
@@ -4201,7 +4201,7 @@ function fmtAmt(n){return n>=100000?(n/100000).toFixed(2)+'L':n>=1000?(n/1000).t
 
 function renderRevMonthly(monthData,annExp,annCol,prevExp,prevCol,grandExp,grandCol,calMonthCollected){
   const calLabels=['Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec','Jan','Feb','Mar']
-  let html='<table><thead><tr><th>Month</th><th style="text-align:right" title="Total monthly tuition the school should receive from all active students for this month.">Expected (₹)</th><th style="text-align:right" title="All money that actually came into the school during this calendar month.\nIncludes: tuition (for any month), annual charges, previous balance — everything parents paid in this month.">Cash Received (₹)</th><th style="text-align:right" title="How much of this specific month\'s tuition has been paid.\nOnly counts payments allocated to this month\'s tuition head.">Tuition Paid (₹)</th><th style="text-align:right" title="Tuition still unpaid for this month.\n= Expected minus Tuition Paid.">Tuition Pending (₹)</th><th style="text-align:right" title="Percentage of this month\'s tuition that has been paid.\n= (Tuition Paid ÷ Expected) × 100">Rate</th></tr></thead><tbody>'
+  let html='<table><thead><tr><th>Month</th><th style="text-align:right" title="Total monthly tuition the school should receive from all active students for this month.\nWaivers and sibling discounts are already subtracted.">Expected (₹)</th><th style="text-align:right" title="All money that actually came into the school during this calendar month.\nIncludes: tuition (for any month), annual charges, previous balance — everything parents paid in this month.">Cash Received (₹)</th><th style="text-align:right" title="How much of this specific month\'s tuition has been paid.\nOnly counts payments allocated to this month\'s tuition head.">Tuition Paid (₹)</th><th style="text-align:right" title="Tuition still unpaid for this month.\n= Expected minus Tuition Paid.">Tuition Pending (₹)</th><th style="text-align:right" title="Percentage of this month\'s tuition that has been paid.\n= (Tuition Paid ÷ Expected) × 100">Rate</th></tr></thead><tbody>'
   let totalCash=0
   // Determine current month index to dim future months
   const now=new Date(),curMo=now.getMonth() // 0=Jan
@@ -4238,12 +4238,16 @@ function renderRevClasswise(stuFiltered){
     const cn=CLASS_NAME[stu.class_id]||'Unknown'
     if(!classMap[cn])classMap[cn]={students:0,expected:0,collected:0}
     classMap[cn].students++
-    const fm=FEEM[stu.class_id]
-    const streamKey=stu.stream_id||'_'
-    const fee=fm?(fm[streamKey]||fm['_']):null
-    if(!fee)return
-    const perMonth=stu.tuitionOverride!=null?+stu.tuitionOverride:fee.tuition
-    classMap[cn].expected+=perMonth*12+fee.annual+(stu.prevBalance||0)
+    let stuExp=0
+    MONTHS.forEach((m,mi)=>{
+      const mt=monthlyTuitionForMonth(stu,mi)
+      const waived=getWaivedAmount(stu,m)
+      stuExp+=Math.max(0,mt-waived)
+    })
+    const annWaived=getWaivedAmount(stu,HEAD_ANNUAL)
+    stuExp+=Math.max(0,getAnnualCharge(stu)-annWaived)
+    stuExp+=(stu.prevBalance||0)
+    classMap[cn].expected+=stuExp
     const stuPays=payments.filter(p=>p.enrollment_id===stu.enrollment_id)
     classMap[cn].collected+=stuPays.reduce((s,p)=>s+p.total,0)
   })
