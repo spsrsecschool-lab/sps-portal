@@ -4221,7 +4221,7 @@ function renderRevenue(){
 
   // Table based on view mode
   const extraTotals={examExp:totalExamExpected,examCol:totalExamCollected,examWv:totalExamWaived,miscExp:totalMiscExpected,miscCol:totalMiscCollected,miscWv:totalMiscWaived}
-  if(viewMode==='monthly') renderRevMonthly(monthData,totalAnnualExpected,totalAnnualCollected,totalPrevExpected,totalPrevCollected,grandExpected,grandCollected,calMonthCollected,extraTotals)
+  if(viewMode==='monthly') renderRevMonthly(monthData,totalAnnualExpected,totalAnnualCollected,totalPrevExpected,totalPrevCollected,grandExpected,grandCollected,calMonthCollected,extraTotals,stuFiltered,payFiltered)
   else if(viewMode==='classwise') renderRevClasswise(stuFiltered,extraTotals)
   else if(viewMode==='source') renderRevSource(payFiltered,stuFiltered)
   else if(viewMode==='cashflow') renderRevCashflow(stuFiltered,payFiltered,calMonthCollected,grandExpected,grandCollected,monthData,totalAnnualExpected,totalPrevExpected,extraTotals)
@@ -4230,47 +4230,84 @@ function renderRevenue(){
 
 function fmtAmt(n){return n>=100000?(n/100000).toFixed(2)+'L':n>=1000?(n/1000).toFixed(1)+'K':n.toLocaleString('en-IN')}
 
-function renderRevMonthly(monthData,annExp,annCol,prevExp,prevCol,grandExp,grandCol,calMonthCollected,extraTotals){
+function renderRevMonthly(monthData,annExp,annCol,prevExp,prevCol,grandExp,grandCol,calMonthCollected,extraTotals,stuFiltered,payFiltered){
   const calLabels=['Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec','Jan','Feb','Mar']
-  let html='<table><thead><tr><th>Month</th><th style="text-align:right" title="Total monthly tuition the school should receive from all active students for this month.\nWaivers and sibling discounts are already subtracted.">Expected (₹)</th><th style="text-align:right" title="All money that actually came into the school during this calendar month.\nIncludes: tuition (for any month), annual charges, previous balance — everything parents paid in this month.">Cash Received (₹)</th><th style="text-align:right" title="How much of this specific month\'s tuition has been paid.\nOnly counts payments allocated to this month\'s tuition head.">Tuition Paid (₹)</th><th style="text-align:right" title="Tuition still unpaid for this month.\n= Expected minus Tuition Paid.">Tuition Pending (₹)</th><th style="text-align:right" title="Percentage of this month\'s tuition that has been paid.\n= (Tuition Paid ÷ Expected) × 100">Rate</th></tr></thead><tbody>'
+  // Build per-class per-month data
+  const classMonthData={}
+  if(stuFiltered){
+    stuFiltered.forEach(stu=>{
+      const cn=CLASS_NAME[stu.class_id]||'Unknown'
+      if(!classMonthData[cn])classMonthData[cn]={}
+      MONTHS.forEach((m,mi)=>{
+        if(!classMonthData[cn][m])classMonthData[cn][m]={students:0,expected:0,collected:0}
+        classMonthData[cn][m].students++
+        const mt=monthlyTuitionForMonth(stu,mi)
+        const waived=getWaivedAmount(stu,m)
+        classMonthData[cn][m].expected+=Math.max(0,mt-waived)
+      })
+    })
+    if(payFiltered){
+      const eidMap={}
+      stuFiltered.forEach(s=>{eidMap[s.enrollment_id]=s})
+      payFiltered.forEach(p=>{
+        if(!TUITION_HEADS.includes(p.month))return
+        const stu=eidMap[p.enrollment_id]
+        if(!stu)return
+        const cn=CLASS_NAME[stu.class_id]||'Unknown'
+        if(classMonthData[cn]&&classMonthData[cn][p.month]) classMonthData[cn][p.month].collected+=p.total
+      })
+    }
+  }
+  let html='<table><thead><tr><th>Month</th><th style="text-align:right" title="Total monthly tuition the school should receive from all active students for this month.\nWaivers and sibling discounts are already subtracted.">Expected (₹)</th><th style="text-align:right" title="All money that actually came into the school during this calendar month.\nIncludes: tuition (for any month), annual charges, previous balance — everything parents paid in this month.">Cash Received (₹)</th><th style="text-align:right" title="How much of this specific month\'s tuition has been paid.\nOnly counts payments allocated to this month\'s tuition head.">Tuition Paid (₹)</th><th style="text-align:right" title="Tuition still unpaid for this month.\n= Expected minus Tuition Paid.">Tuition Pending (₹)</th><th style="text-align:right" title="Average tuition collected per student for this month.">Avg/Student (₹)</th><th style="text-align:right" title="Percentage of this month\'s tuition that has been paid.\n= (Tuition Paid ÷ Expected) × 100">Rate</th></tr></thead><tbody>'
   let totalCash=0
-  // Determine current month index to dim future months
-  const now=new Date(),curMo=now.getMonth() // 0=Jan
-  const calMonthNums=[3,4,5,6,7,8,9,10,11,0,1,2] // Apr(3)..Mar(2)
+  const now=new Date(),curMo=now.getMonth()
+  const calMonthNums=[3,4,5,6,7,8,9,10,11,0,1,2]
   const sYear=viewSession?parseInt(viewSession):now.getFullYear()
+  const totalStu=stuFiltered?stuFiltered.length:0
   MONTHS.forEach((m,i)=>{
     const e=monthData[m].expected,c=monthData[m].collected,o=e-c,r=e?Math.round(c/e*100):0
     const cashIn=calMonthCollected[calLabels[i]]||0
     totalCash+=cashIn
-    // Check if this month is in the future
     const mNum=calMonthNums[i]
     const mYear=mNum>=3?sYear:sYear+1
     const isFuture=mYear>now.getFullYear()||(mYear===now.getFullYear()&&mNum>curMo)
     const color=r>=90?'#22C55E':r>=60?'#F59E0B':'#EF4444'
     const dimStyle=isFuture?'opacity:0.4;font-style:italic':''
-    html+='<tr style="'+dimStyle+'"><td style="font-weight:600">'+m+(isFuture?' <span style="font-size:10px;color:var(--muted);font-style:italic">(upcoming)</span>':'')+'</td><td style="text-align:right">'+e.toLocaleString('en-IN')+'</td><td style="text-align:right;color:#3B82F6;font-weight:600">'+(isFuture?'—':cashIn.toLocaleString('en-IN'))+'</td><td style="text-align:right;color:#22C55E">'+c.toLocaleString('en-IN')+'</td><td style="text-align:right;color:#EF4444">'+(o>0?o.toLocaleString('en-IN'):'—')+'</td><td style="text-align:right"><span style="background:'+color+';color:#fff;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700">'+r+'%</span></td></tr>'
+    const avgPerStu=totalStu?Math.round(c/totalStu):0
+    const rowId='revMonthRow_'+i
+    html+='<tr style="cursor:pointer;'+dimStyle+'" onclick="document.querySelectorAll(\'.\'+\''+rowId+'\').forEach(r=>r.style.display=r.style.display===\'none\'?\'table-row\':\'none\')"><td style="font-weight:600">▸ '+m+(isFuture?' <span style="font-size:10px;color:var(--muted);font-style:italic">(upcoming)</span>':'')+'</td><td style="text-align:right">'+e.toLocaleString('en-IN')+'</td><td style="text-align:right;color:#3B82F6;font-weight:600">'+(isFuture?'—':cashIn.toLocaleString('en-IN'))+'</td><td style="text-align:right;color:#22C55E">'+c.toLocaleString('en-IN')+'</td><td style="text-align:right;color:#EF4444">'+(o>0?o.toLocaleString('en-IN'):'—')+'</td><td style="text-align:right;color:var(--muted)">'+avgPerStu.toLocaleString('en-IN')+'</td><td style="text-align:right"><span style="background:'+color+';color:#fff;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700">'+r+'%</span></td></tr>'
+    // Per-class sub-rows (hidden by default)
+    CLASSES.forEach(cn=>{
+      const cd=classMonthData[cn]&&classMonthData[cn][m]
+      if(!cd||cd.students===0)return
+      const cr=cd.expected?Math.round(cd.collected/cd.expected*100):0
+      const perStu=cd.students?Math.round(cd.expected/cd.students):0
+      const avgCol=cd.students?Math.round(cd.collected/cd.students):0
+      const cColor=cr>=90?'#22C55E':cr>=60?'#F59E0B':'#EF4444'
+      html+='<tr class="'+rowId+'" style="display:none;background:rgba(99,102,241,.04);font-size:12px"><td style="padding-left:28px;color:var(--muted)">'+cn+' <span style="font-size:10px">('+cd.students+' students · ₹'+perStu.toLocaleString('en-IN')+'/student)</span></td><td style="text-align:right">'+cd.expected.toLocaleString('en-IN')+'</td><td></td><td style="text-align:right;color:#22C55E">'+cd.collected.toLocaleString('en-IN')+'</td><td style="text-align:right;color:#EF4444">'+(cd.expected-cd.collected>0?(cd.expected-cd.collected).toLocaleString('en-IN'):'—')+'</td><td style="text-align:right;color:var(--muted)">'+avgCol.toLocaleString('en-IN')+'</td><td style="text-align:right"><span style="background:'+cColor+';color:#fff;padding:2px 6px;border-radius:999px;font-size:10px;font-weight:700">'+cr+'%</span></td></tr>'
+    })
   })
   // Annual row
   const ar=annExp?Math.round(annCol/annExp*100):0
-  html+='<tr style="background:var(--surface2)"><td style="font-weight:600">Annual Charges</td><td style="text-align:right">'+annExp.toLocaleString('en-IN')+'</td><td style="text-align:right;color:var(--muted)">—</td><td style="text-align:right;color:#22C55E">'+annCol.toLocaleString('en-IN')+'</td><td style="text-align:right;color:#EF4444">'+(annExp-annCol>0?(annExp-annCol).toLocaleString('en-IN'):'—')+'</td><td style="text-align:right"><span style="background:'+(ar>=90?'#22C55E':ar>=60?'#F59E0B':'#EF4444')+';color:#fff;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700">'+ar+'%</span></td></tr>'
+  html+='<tr style="background:var(--surface2)"><td style="font-weight:600">Annual Charges</td><td style="text-align:right">'+annExp.toLocaleString('en-IN')+'</td><td style="text-align:right;color:var(--muted)">—</td><td style="text-align:right;color:#22C55E">'+annCol.toLocaleString('en-IN')+'</td><td style="text-align:right;color:#EF4444">'+(annExp-annCol>0?(annExp-annCol).toLocaleString('en-IN'):'—')+'</td><td></td><td style="text-align:right"><span style="background:'+(ar>=90?'#22C55E':ar>=60?'#F59E0B':'#EF4444')+';color:#fff;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700">'+ar+'%</span></td></tr>'
   // Prev balance row
   const pr=prevExp?Math.round(prevCol/prevExp*100):0
-  html+='<tr style="background:var(--surface2)"><td style="font-weight:600">Previous Balance</td><td style="text-align:right">'+prevExp.toLocaleString('en-IN')+'</td><td style="text-align:right;color:var(--muted)">—</td><td style="text-align:right;color:#22C55E">'+prevCol.toLocaleString('en-IN')+'</td><td style="text-align:right;color:#EF4444">'+(prevExp-prevCol>0?(prevExp-prevCol).toLocaleString('en-IN'):'—')+'</td><td style="text-align:right"><span style="background:'+(pr>=90?'#22C55E':pr>=60?'#F59E0B':'#EF4444')+';color:#fff;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700">'+pr+'%</span></td></tr>'
+  html+='<tr style="background:var(--surface2)"><td style="font-weight:600">Previous Balance</td><td style="text-align:right">'+prevExp.toLocaleString('en-IN')+'</td><td style="text-align:right;color:var(--muted)">—</td><td style="text-align:right;color:#22C55E">'+prevCol.toLocaleString('en-IN')+'</td><td style="text-align:right;color:#EF4444">'+(prevExp-prevCol>0?(prevExp-prevCol).toLocaleString('en-IN'):'—')+'</td><td></td><td style="text-align:right"><span style="background:'+(pr>=90?'#22C55E':pr>=60?'#F59E0B':'#EF4444')+';color:#fff;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700">'+pr+'%</span></td></tr>'
   // Exam fees row
   if(extraTotals.examExp>0){
     const er=extraTotals.examExp?Math.round(extraTotals.examCol/extraTotals.examExp*100):0
     const eo=extraTotals.examExp-extraTotals.examCol
-    html+='<tr style="background:var(--surface2)"><td style="font-weight:600">Exam Fees'+(extraTotals.examWv>0?' <span style="font-size:10px;color:var(--yellow)">waived: ₹'+extraTotals.examWv.toLocaleString('en-IN')+'</span>':'')+'</td><td style="text-align:right">'+extraTotals.examExp.toLocaleString('en-IN')+'</td><td style="text-align:right;color:var(--muted)">—</td><td style="text-align:right;color:#22C55E">'+extraTotals.examCol.toLocaleString('en-IN')+'</td><td style="text-align:right;color:#EF4444">'+(eo>0?eo.toLocaleString('en-IN'):'—')+'</td><td style="text-align:right"><span style="background:'+(er>=90?'#22C55E':er>=60?'#F59E0B':'#EF4444')+';color:#fff;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700">'+er+'%</span></td></tr>'
+    html+='<tr style="background:var(--surface2)"><td style="font-weight:600">Exam Fees'+(extraTotals.examWv>0?' <span style="font-size:10px;color:var(--yellow)">waived: ₹'+extraTotals.examWv.toLocaleString('en-IN')+'</span>':'')+'</td><td style="text-align:right">'+extraTotals.examExp.toLocaleString('en-IN')+'</td><td style="text-align:right;color:var(--muted)">—</td><td style="text-align:right;color:#22C55E">'+extraTotals.examCol.toLocaleString('en-IN')+'</td><td style="text-align:right;color:#EF4444">'+(eo>0?eo.toLocaleString('en-IN'):'—')+'</td><td></td><td style="text-align:right"><span style="background:'+(er>=90?'#22C55E':er>=60?'#F59E0B':'#EF4444')+';color:#fff;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700">'+er+'%</span></td></tr>'
   }
   // Misc fees row
   if(extraTotals.miscExp>0){
     const mr=extraTotals.miscExp?Math.round(extraTotals.miscCol/extraTotals.miscExp*100):0
     const mo2=extraTotals.miscExp-extraTotals.miscCol
-    html+='<tr style="background:var(--surface2)"><td style="font-weight:600">Misc Fees (Board etc.)'+(extraTotals.miscWv>0?' <span style="font-size:10px;color:var(--yellow)">waived: ₹'+extraTotals.miscWv.toLocaleString('en-IN')+'</span>':'')+'</td><td style="text-align:right">'+extraTotals.miscExp.toLocaleString('en-IN')+'</td><td style="text-align:right;color:var(--muted)">—</td><td style="text-align:right;color:#22C55E">'+extraTotals.miscCol.toLocaleString('en-IN')+'</td><td style="text-align:right;color:#EF4444">'+(mo2>0?mo2.toLocaleString('en-IN'):'—')+'</td><td style="text-align:right"><span style="background:'+(mr>=90?'#22C55E':mr>=60?'#F59E0B':'#EF4444')+';color:#fff;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700">'+mr+'%</span></td></tr>'
+    html+='<tr style="background:var(--surface2)"><td style="font-weight:600">Misc Fees (Board etc.)'+(extraTotals.miscWv>0?' <span style="font-size:10px;color:var(--yellow)">waived: ₹'+extraTotals.miscWv.toLocaleString('en-IN')+'</span>':'')+'</td><td style="text-align:right">'+extraTotals.miscExp.toLocaleString('en-IN')+'</td><td style="text-align:right;color:var(--muted)">—</td><td style="text-align:right;color:#22C55E">'+extraTotals.miscCol.toLocaleString('en-IN')+'</td><td style="text-align:right;color:#EF4444">'+(mo2>0?mo2.toLocaleString('en-IN'):'—')+'</td><td></td><td style="text-align:right"><span style="background:'+(mr>=90?'#22C55E':mr>=60?'#F59E0B':'#EF4444')+';color:#fff;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700">'+mr+'%</span></td></tr>'
   }
   // Grand total
   const gr=grandExp?Math.round(grandCol/grandExp*100):0
-  html+='<tr style="font-weight:800;background:var(--accent);color:#fff"><td>GRAND TOTAL</td><td style="text-align:right">'+grandExp.toLocaleString('en-IN')+'</td><td style="text-align:right">'+totalCash.toLocaleString('en-IN')+'</td><td style="text-align:right">'+grandCol.toLocaleString('en-IN')+'</td><td style="text-align:right">'+(grandExp-grandCol>0?(grandExp-grandCol).toLocaleString('en-IN'):'—')+'</td><td style="text-align:right"><span style="background:rgba(255,255,255,.25);padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700">'+gr+'%</span></td></tr>'
+  html+='<tr style="font-weight:800;background:var(--accent);color:#fff"><td>GRAND TOTAL</td><td style="text-align:right">'+grandExp.toLocaleString('en-IN')+'</td><td style="text-align:right">'+totalCash.toLocaleString('en-IN')+'</td><td style="text-align:right">'+grandCol.toLocaleString('en-IN')+'</td><td style="text-align:right">'+(grandExp-grandCol>0?(grandExp-grandCol).toLocaleString('en-IN'):'—')+'</td><td></td><td style="text-align:right"><span style="background:rgba(255,255,255,.25);padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700">'+gr+'%</span></td></tr>'
   html+='</tbody></table>'
   $('revTable').innerHTML=html
 }
