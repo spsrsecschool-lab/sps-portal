@@ -4269,88 +4269,77 @@ function renderRevSource(payFiltered){
 function renderRevCashflow(stuFiltered,payFiltered,calMonthCollected,grandExpected,grandCollected){
   const calLabels=['Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec','Jan','Feb','Mar']
   const now=new Date()
-  const curMonth=now.getMonth() // 0-11
+  const curMonth=now.getMonth()
   const calToIdx={3:0,4:1,5:2,6:3,7:4,8:5,9:6,10:7,11:8,0:9,1:10,2:11}
   const currentIdx=calToIdx[curMonth]??0
 
-  // Historical collection rate per calendar month (how much % of outstanding at that point was collected)
-  // We use actual cash received per month vs expected per month
-  const monthlyExpected=grandExpected/12 // average monthly expected
-  const historicalRates=[]
+  // Ideal expected per month (all students' tuition from fee master)
+  const idealMonthly=grandExpected/12
+
+  // Avg monthly actual collection (past months only)
   let pastMonths=0,pastTotal=0
   calLabels.forEach((m,i)=>{
-    if(i<=currentIdx && calMonthCollected[m]>0){
-      const rate=monthlyExpected>0?calMonthCollected[m]/monthlyExpected:0
-      historicalRates.push(rate)
-      pastMonths++
-      pastTotal+=calMonthCollected[m]
-    }
+    if(i<=currentIdx){pastMonths++;pastTotal+=(calMonthCollected[m]||0)}
   })
   const avgMonthlyCollection=pastMonths>0?pastTotal/pastMonths:0
-
-  // Build the projection table
   const outstanding=grandExpected-grandCollected
-  let cumActual=0,cumProjected=0,remainingOutstanding=outstanding
-  let html='<table><thead><tr><th>Month</th><th style="text-align:right">Actual Cash In (₹)</th><th style="text-align:right">Projected (₹)</th><th style="text-align:right">Cumulative Actual (₹)</th><th style="text-align:right">Cumulative Projected (₹)</th><th style="text-align:right">Remaining Outstanding (₹)</th><th>Status</th></tr></thead><tbody>'
 
-  // Determine session year boundaries (Apr of start year)
-  const sessYear=viewSession?parseInt(viewSession):now.getFullYear()
+  // Build table
+  let cumActual=0,cumIdeal=0,cumProjected=0
+  let html='<table><thead><tr><th>Month</th><th style="text-align:right">Ideal Expected (₹)</th><th style="text-align:right">Actual Cash In (₹)</th><th style="text-align:right">Projected (₹)</th><th style="text-align:right">Variance (₹)</th><th style="text-align:right">Cumulative Actual (₹)</th><th style="text-align:right">Cumulative Ideal (₹)</th><th>Status</th></tr></thead><tbody>'
+
   calLabels.forEach((m,i)=>{
     const isPast=i<=currentIdx
+    const ideal=Math.round(idealMonthly)
     const actual=calMonthCollected[m]||0
-    cumActual+=actual
+    cumIdeal+=ideal
 
-    // Projected: for past months = actual; for future = avg monthly collection (trending)
-    let projected=0
-    if(isPast){
-      projected=actual
-    }else{
-      // Projection based on average monthly collection, decaying slightly as outstanding reduces
-      const decayFactor=remainingOutstanding>0?Math.min(1,remainingOutstanding/(avgMonthlyCollection||1)):0
-      projected=Math.min(avgMonthlyCollection*Math.min(decayFactor,1),remainingOutstanding)
-      if(projected<0)projected=0
-      remainingOutstanding-=projected
-    }
+    // For past months: projected = actual (already happened)
+    // For future months: projected = avg monthly collection (trending estimate)
+    let projected=isPast?actual:Math.round(avgMonthlyCollection)
+    cumActual+=actual
     cumProjected+=projected
 
-    const remOut=Math.max(grandExpected-cumProjected,0)
+    const variance=isPast?(actual-ideal):0
+    const varColor=variance>=0?'#22C55E':'#EF4444'
     const statusColor=isPast?'#3B82F6':'#F59E0B'
     const statusText=isPast?'Actual':'Projected'
 
     html+='<tr style="'+(isPast?'':'opacity:0.8;font-style:italic')+'">'
       +'<td style="font-weight:600">'+m+'</td>'
+      +'<td style="text-align:right;color:var(--accent)">'+ideal.toLocaleString('en-IN')+'</td>'
       +'<td style="text-align:right">'+(isPast?actual.toLocaleString('en-IN'):'—')+'</td>'
-      +'<td style="text-align:right;color:'+(isPast?'#22C55E':'#F59E0B')+'">'+Math.round(projected).toLocaleString('en-IN')+'</td>'
-      +'<td style="text-align:right">'+Math.round(cumActual).toLocaleString('en-IN')+'</td>'
-      +'<td style="text-align:right;color:#8B5CF6">'+Math.round(cumProjected).toLocaleString('en-IN')+'</td>'
-      +'<td style="text-align:right;color:#EF4444">'+Math.round(remOut).toLocaleString('en-IN')+'</td>'
+      +'<td style="text-align:right;color:'+(isPast?'#22C55E':'#F59E0B')+'">'+(isPast?'—':projected.toLocaleString('en-IN'))+'</td>'
+      +'<td style="text-align:right;color:'+varColor+';font-weight:600">'+(isPast?(variance>=0?'+':'')+variance.toLocaleString('en-IN'):'—')+'</td>'
+      +'<td style="text-align:right">'+Math.round(isPast?cumActual:cumProjected).toLocaleString('en-IN')+'</td>'
+      +'<td style="text-align:right;color:var(--accent)">'+Math.round(cumIdeal).toLocaleString('en-IN')+'</td>'
       +'<td><span style="background:'+statusColor+';color:#fff;padding:2px 8px;border-radius:999px;font-size:10px;font-weight:700">'+statusText+'</span></td></tr>'
   })
 
-  // Summary row
-  const projectedTotal=Math.round(cumProjected)
-  const unrecovered=Math.max(grandExpected-projectedTotal,0)
+  // Projected year-end: actual so far + avg*remaining months
+  const monthsLeft=11-currentIdx
+  const projectedYearEnd=Math.round(pastTotal+avgMonthlyCollection*monthsLeft)
+  const projectedRate=grandExpected?Math.round(projectedYearEnd/grandExpected*100):0
+  const totalVariance=Math.round(pastTotal-cumIdeal)
+
   html+='<tr style="font-weight:800;background:var(--accent);color:#fff">'
     +'<td>TOTAL</td>'
-    +'<td style="text-align:right">'+Math.round(cumActual).toLocaleString('en-IN')+'</td>'
-    +'<td style="text-align:right">'+projectedTotal.toLocaleString('en-IN')+'</td>'
-    +'<td style="text-align:right">'+Math.round(cumActual).toLocaleString('en-IN')+'</td>'
-    +'<td style="text-align:right">'+projectedTotal.toLocaleString('en-IN')+'</td>'
-    +'<td style="text-align:right">'+Math.round(unrecovered).toLocaleString('en-IN')+'</td>'
-    +'<td></td></tr>'
+    +'<td style="text-align:right">'+Math.round(grandExpected).toLocaleString('en-IN')+'</td>'
+    +'<td style="text-align:right">'+Math.round(pastTotal).toLocaleString('en-IN')+'</td>'
+    +'<td style="text-align:right">'+projectedYearEnd.toLocaleString('en-IN')+'</td>'
+    +'<td style="text-align:right">'+(totalVariance>=0?'+':'')+totalVariance.toLocaleString('en-IN')+'</td>'
+    +'<td colspan="3"></td></tr>'
   html+='</tbody></table>'
 
-  // Add insight cards above the table
-  const monthsLeft=11-currentIdx
-  const projectedByYearEnd=projectedTotal
-  const projectedRate=grandExpected?Math.round(projectedByYearEnd/grandExpected*100):0
+  // Insight cards
   const monthsToRecover=avgMonthlyCollection>0?Math.ceil(outstanding/avgMonthlyCollection):99
+  const shortfallYearEnd=Math.max(grandExpected-projectedYearEnd,0)
 
   let insights='<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-bottom:16px">'
-  insights+='<div style="background:#EFF6FF;padding:12px;border-radius:8px;border-left:4px solid #3B82F6"><div style="font-size:11px;color:#3B82F6;font-weight:600">Avg Monthly Collection</div><div style="font-size:18px;font-weight:800">₹'+fmtAmt(Math.round(avgMonthlyCollection))+'</div></div>'
-  insights+='<div style="background:#F0FDF4;padding:12px;border-radius:8px;border-left:4px solid #22C55E"><div style="font-size:11px;color:#22C55E;font-weight:600">Projected Year-End Collection</div><div style="font-size:18px;font-weight:800">₹'+fmtAmt(projectedByYearEnd)+' <span style="font-size:12px;font-weight:600">('+projectedRate+'%)</span></div></div>'
-  insights+='<div style="background:#FEF2F2;padding:12px;border-radius:8px;border-left:4px solid #EF4444"><div style="font-size:11px;color:#EF4444;font-weight:600">Current Outstanding</div><div style="font-size:18px;font-weight:800">₹'+fmtAmt(Math.round(outstanding))+'</div></div>'
-  insights+='<div style="background:#FFFBEB;padding:12px;border-radius:8px;border-left:4px solid #F59E0B"><div style="font-size:11px;color:#F59E0B;font-weight:600">Months to Recover (at avg pace)</div><div style="font-size:18px;font-weight:800">'+(monthsToRecover>=99?'N/A':monthsToRecover+' months')+'</div></div>'
+  insights+='<div style="background:#EFF6FF;padding:12px;border-radius:8px;border-left:4px solid #3B82F6"><div style="font-size:11px;color:#3B82F6;font-weight:600">Avg Monthly Collection</div><div style="font-size:18px;font-weight:800">₹'+fmtAmt(Math.round(avgMonthlyCollection))+'</div><div style="font-size:10px;color:#6B7280">vs Ideal ₹'+fmtAmt(Math.round(idealMonthly))+'/mo</div></div>'
+  insights+='<div style="background:#F0FDF4;padding:12px;border-radius:8px;border-left:4px solid #22C55E"><div style="font-size:11px;color:#22C55E;font-weight:600">Projected Year-End</div><div style="font-size:18px;font-weight:800">₹'+fmtAmt(projectedYearEnd)+' <span style="font-size:12px;font-weight:600">('+projectedRate+'%)</span></div></div>'
+  insights+='<div style="background:#FEF2F2;padding:12px;border-radius:8px;border-left:4px solid #EF4444"><div style="font-size:11px;color:#EF4444;font-weight:600">Projected Shortfall</div><div style="font-size:18px;font-weight:800">₹'+fmtAmt(Math.round(shortfallYearEnd))+'</div><div style="font-size:10px;color:#6B7280">will remain uncollected by Mar</div></div>'
+  insights+='<div style="background:#FFFBEB;padding:12px;border-radius:8px;border-left:4px solid #F59E0B"><div style="font-size:11px;color:#F59E0B;font-weight:600">Months to Clear All Dues</div><div style="font-size:18px;font-weight:800">'+(monthsToRecover>=99?'N/A':monthsToRecover+' months')+'</div><div style="font-size:10px;color:#6B7280">at current avg pace</div></div>'
   insights+='</div>'
 
   $('revTable').innerHTML=insights+html
