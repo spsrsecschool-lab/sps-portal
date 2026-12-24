@@ -82,6 +82,8 @@
   .card h3{font-size:11px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted);margin-bottom:12px}
   .stats-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px;margin-bottom:20px}
   .stat-card{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:16px 18px}
+  .stat-card[title]{cursor:help}
+  th[title]{cursor:help;text-decoration:underline dotted var(--muted);text-underline-offset:3px}
   .stat-card .label{font-size:10px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted)}
   .stat-card .value{font-size:26px;font-family:var(--mono);font-weight:500;margin-top:6px}
   .stat-card .value.green{color:var(--green)} .stat-card .value.yellow{color:var(--yellow)} .stat-card .value.red{color:var(--red)}
@@ -4160,12 +4162,12 @@ function renderRevenue(){
 
   // Stats cards
   $('revStatsGrid').innerHTML=
-    '<div class="card stat-card"><div class="stat-value" style="color:var(--accent)">₹'+fmtAmt(grandExpected)+'</div><div class="stat-label">Total Expected</div></div>'+
-    '<div class="card stat-card"><div class="stat-value" style="color:#22C55E">₹'+fmtAmt(grandCollected)+'</div><div class="stat-label">Total Collected (Allocated)</div></div>'+
-    '<div class="card stat-card"><div class="stat-value" style="color:#EF4444">₹'+fmtAmt(shortfall)+'</div><div class="stat-label">Outstanding</div></div>'+
-    '<div class="card stat-card"><div class="stat-value" style="color:'+(collectionRate>=80?'#22C55E':collectionRate>=50?'#F59E0B':'#EF4444')+'">'+collectionRate+'%</div><div class="stat-label">Collection Rate</div></div>'+
-    '<div class="card stat-card"><div class="stat-value" style="color:#3B82F6">₹'+fmtAmt(totalCashIn)+'</div><div class="stat-label">Cash Received (Session)</div></div>'+
-    '<div class="card stat-card"><div class="stat-value">'+stuFiltered.length+'</div><div class="stat-label">Active Students</div></div>'
+    '<div class="card stat-card" title="Full year fees for all active students\n= (monthly tuition × 12) + annual charge + prev balance per student"><div class="stat-value" style="color:var(--accent)">₹'+fmtAmt(grandExpected)+'</div><div class="stat-label">Total Expected</div></div>'+
+    '<div class="card stat-card" title="Total amount allocated against fee heads (tuition months, annual, prev balance)\n= Σ payment_allocations.amount"><div class="stat-value" style="color:#22C55E">₹'+fmtAmt(grandCollected)+'</div><div class="stat-label">Total Collected (Allocated)</div></div>'+
+    '<div class="card stat-card" title="Remaining unpaid amount\n= Total Expected − Total Collected"><div class="stat-value" style="color:#EF4444">₹'+fmtAmt(shortfall)+'</div><div class="stat-label">Outstanding</div></div>'+
+    '<div class="card stat-card" title="Overall collection percentage\n= (Total Collected ÷ Total Expected) × 100"><div class="stat-value" style="color:'+(collectionRate>=80?'#22C55E':collectionRate>=50?'#F59E0B':'#EF4444')+'">'+collectionRate+'%</div><div class="stat-label">Collection Rate</div></div>'+
+    '<div class="card stat-card" title="Actual cash received during this session\n= Σ payments.amount (grouped by paid_at date)"><div class="stat-value" style="color:#3B82F6">₹'+fmtAmt(totalCashIn)+'</div><div class="stat-label">Cash Received (Session)</div></div>'+
+    '<div class="card stat-card" title="Number of students with status = active"><div class="stat-value">'+stuFiltered.length+'</div><div class="stat-label">Active Students</div></div>'
 
   // Bar chart (expected vs collected per month)
   const maxVal=Math.max(...MONTHS.map(m=>Math.max(monthData[m].expected,monthData[m].collected)),1)
@@ -4193,7 +4195,7 @@ function fmtAmt(n){return n>=100000?(n/100000).toFixed(2)+'L':n>=1000?(n/1000).t
 
 function renderRevMonthly(monthData,annExp,annCol,prevExp,prevCol,grandExp,grandCol,calMonthCollected){
   const calLabels=['Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec','Jan','Feb','Mar']
-  let html='<table><thead><tr><th>Month</th><th style="text-align:right">Expected (₹)</th><th style="text-align:right">Cash Received (₹)</th><th style="text-align:right">Tuition Paid (₹)</th><th style="text-align:right">Tuition Pending (₹)</th><th style="text-align:right">Rate</th></tr></thead><tbody>'
+  let html='<table><thead><tr><th>Month</th><th style="text-align:right" title="Sum of all active students\' monthly tuition from Fee Master\nFormula: Σ (student tuition per month)">Expected (₹)</th><th style="text-align:right" title="Total cash received during this calendar month from all parents\nIncludes payments for any fee head (tuition, annual, prev balance)\nFormula: Σ payments.amount WHERE paid_at is in this month">Cash Received (₹)</th><th style="text-align:right" title="How much of this month\'s tuition fee head has been paid\nFormula: Σ payment_allocations.amount WHERE head = this month">Tuition Paid (₹)</th><th style="text-align:right" title="Remaining unpaid tuition for this month\'s fee head\nFormula: Expected − Tuition Paid">Tuition Pending (₹)</th><th style="text-align:right" title="Tuition collection rate for this month\nFormula: (Tuition Paid ÷ Expected) × 100">Rate</th></tr></thead><tbody>'
   let totalCash=0
   MONTHS.forEach((m,i)=>{
     const e=monthData[m].expected,c=monthData[m].collected,o=e-c,r=e?Math.round(c/e*100):0
@@ -4230,7 +4232,7 @@ function renderRevClasswise(stuFiltered){
     const stuPays=payments.filter(p=>p.enrollment_id===stu.enrollment_id)
     classMap[cn].collected+=stuPays.reduce((s,p)=>s+p.total,0)
   })
-  let html='<table><thead><tr><th>Class</th><th style="text-align:right">Students</th><th style="text-align:right">Expected (₹)</th><th style="text-align:right">Collected (₹)</th><th style="text-align:right">Outstanding (₹)</th><th style="text-align:right">Rate</th></tr></thead><tbody>'
+  let html='<table><thead><tr><th>Class</th><th style="text-align:right" title="Number of active students in this class">Students</th><th style="text-align:right" title="Total fees expected for the full year\nFormula: (monthly tuition × 12) + annual charge + prev balance\nper student, summed for the class">Expected (₹)</th><th style="text-align:right" title="Total amount allocated against fee heads for this class\nFormula: Σ payment_allocations.amount for all students in class">Collected (₹)</th><th style="text-align:right" title="Remaining unpaid amount\nFormula: Expected − Collected">Outstanding (₹)</th><th style="text-align:right" title="Collection percentage\nFormula: (Collected ÷ Expected) × 100">Rate</th></tr></thead><tbody>'
   let tStu=0,tExp=0,tCol=0
   CLASSES.forEach(cn=>{
     const d=classMap[cn]
@@ -4266,7 +4268,7 @@ function renderRevSource(payFiltered){
     else{totalAdmin+=amt;adminCol[mk]=(adminCol[mk]||0)+amt}
   })
   const calLabels=['Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec','Jan','Feb','Mar']
-  let html='<table><thead><tr><th>Month</th><th style="text-align:right">Admin (₹)</th><th style="text-align:right">Teacher (₹)</th><th style="text-align:right">Online (₹)</th><th style="text-align:right">Total (₹)</th></tr></thead><tbody>'
+  let html='<table><thead><tr><th title="Calendar month when cash was received">Month</th><th style="text-align:right" title="Cash collected by admin at the fee counter\nFormula: Σ payments.amount WHERE collected_by_teacher = false AND mode ≠ online">Admin (₹)</th><th style="text-align:right" title="Cash collected by class/mother teachers in classroom\nFormula: Σ payments.amount WHERE collected_by_teacher = true">Teacher (₹)</th><th style="text-align:right" title="Online payments (UPI, bank transfer, etc.)\nFormula: Σ payments.amount WHERE mode = online">Online (₹)</th><th style="text-align:right" title="Total cash received in this month\nFormula: Admin + Teacher + Online">Total (₹)</th></tr></thead><tbody>'
   let gA=0,gT=0,gO=0
   calLabels.forEach(m=>{
     const a=adminCol[m]||0,t=teacherCol[m]||0,o=onlineCol[m]||0,tot=a+t+o
@@ -4300,7 +4302,7 @@ function renderRevCashflow(stuFiltered,payFiltered,calMonthCollected,grandExpect
 
   // Build table
   let cumActual=0,cumIdeal=0,cumProjected=0
-  let html='<table><thead><tr><th>Month</th><th style="text-align:right">Expected (₹)</th><th style="text-align:right">Actual Cash In (₹)</th><th style="text-align:right">Projected (₹)</th><th style="text-align:right">Variance (₹)</th><th style="text-align:right">Cumulative Actual (₹)</th><th style="text-align:right">Cumulative Expected (₹)</th><th>Status</th></tr></thead><tbody>'
+  let html='<table><thead><tr><th>Month</th><th style="text-align:right" title="Monthly tuition expected from all active students\nFormula: Σ (each student\'s monthly tuition from Fee Master)">Expected (₹)</th><th style="text-align:right" title="Total cash actually received during this calendar month\nIncludes all fee heads (tuition, annual, prev balance)\nFormula: Σ payments.amount WHERE paid_at is in this month">Actual Cash In (₹)</th><th style="text-align:right" title="Estimated cash for future months based on historical average\nFormula: (Total cash received so far) ÷ (months elapsed)\nShown only for future months">Projected (₹)</th><th style="text-align:right" title="Difference between actual cash received and expected tuition\nFormula: Actual Cash In − Expected\nGreen = surplus (collected more), Red = shortfall">Variance (₹)</th><th style="text-align:right" title="Running total of actual cash received up to this month\nFor future months: running total of projected amounts\nFormula: Σ Actual (or Projected) from Apr to this month">Cumulative Actual (₹)</th><th style="text-align:right" title="Running total of expected tuition up to this month\nFormula: Σ Expected from Apr to this month">Cumulative Expected (₹)</th><th title="Actual = past month (real data)\nProjected = future month (estimated)">Status</th></tr></thead><tbody>'
 
   calLabels.forEach((m,i)=>{
     const isPast=i<=currentIdx
@@ -4436,7 +4438,7 @@ function renderRevDaily(payFiltered){
     +'<div style="display:flex;gap:2px;margin-top:3px">'+barLabels+'</div></div>'
 
   // Table
-  let html='<table><thead><tr><th>Date</th><th>Day</th><th style="text-align:right">Amount (₹)</th><th style="text-align:right">Transactions</th><th style="text-align:right">Families</th></tr></thead><tbody>'
+  let html='<table><thead><tr><th title="Calendar date">Date</th><th title="Day of the week\nSundays highlighted in red">Day</th><th style="text-align:right" title="Total cash received on this date from all parents\nFormula: Σ payments.amount WHERE paid_at date = this date">Amount (₹)</th><th style="text-align:right" title="Number of payment transactions on this date\nEach receipt/payment entry counts as one transaction">Transactions</th><th style="text-align:right" title="Number of unique families who made payments on this date\nFormula: COUNT(DISTINCT family_code) for payments on this date">Families</th></tr></thead><tbody>'
   let runTotal=0
   for(let d=1;d<=daysInMonth;d++){
     const dt=new Date(targetYear,targetMonth,d)
