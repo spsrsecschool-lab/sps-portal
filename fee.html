@@ -559,6 +559,14 @@
         <option value="classwise">Class-wise Summary</option>
         <option value="source">Collection Source</option>
         <option value="cashflow">Projected Cash Flow</option>
+        <option value="daily">Daily Collections</option>
+      </select>
+      <select id="revMonthFilter" onchange="renderRevenue()" style="max-width:160px;display:none">
+        <option value="0">Current Month</option>
+        <option value="Apr">April</option><option value="May">May</option><option value="Jun">June</option>
+        <option value="Jul">July</option><option value="Aug">August</option><option value="Sep">September</option>
+        <option value="Oct">October</option><option value="Nov">November</option><option value="Dec">December</option>
+        <option value="Jan">January</option><option value="Feb">February</option><option value="Mar">March</option>
       </select>
       <button class="btn btn-ghost" onclick="window.print()">🖨 Print</button>
     </div>
@@ -4081,6 +4089,8 @@ function feeMasterRows(){
 function renderRevenue(){
   const classFilter=$('revClassFilter')?.value||''
   const viewMode=$('revViewMode')?.value||'monthly'
+  const mfEl=$('revMonthFilter')
+  if(mfEl)mfEl.style.display=viewMode==='daily'?'':'none'
   // populate class filter if empty
   const cSel=$('revClassFilter')
   if(cSel&&cSel.options.length<=1){CLASSES.forEach(c=>{const o=document.createElement('option');o.value=CLASS_ID[c];o.textContent=c;cSel.appendChild(o)})}
@@ -4176,6 +4186,7 @@ function renderRevenue(){
   else if(viewMode==='classwise') renderRevClasswise(stuFiltered)
   else if(viewMode==='source') renderRevSource(payFiltered)
   else if(viewMode==='cashflow') renderRevCashflow(stuFiltered,payFiltered,calMonthCollected,grandExpected,grandCollected)
+  else if(viewMode==='daily') renderRevDaily(payFiltered)
 }
 
 function fmtAmt(n){return n>=100000?(n/100000).toFixed(2)+'L':n>=1000?(n/1000).toFixed(1)+'K':n.toLocaleString('en-IN')}
@@ -4343,6 +4354,100 @@ function renderRevCashflow(stuFiltered,payFiltered,calMonthCollected,grandExpect
   insights+='</div>'
 
   $('revTable').innerHTML=insights+html
+}
+
+function renderRevDaily(payFiltered){
+  const sel=$('revMonthFilter')?.value||'0'
+  const now=new Date()
+  const calShort=['Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec','Jan','Feb','Mar']
+  const calMonthNum={Apr:3,May:4,Jun:5,Jul:6,Aug:7,Sep:8,Oct:9,Nov:10,Dec:11,Jan:0,Feb:1,Mar:2}
+  let targetMonth,targetYear
+  if(sel==='0'){
+    targetMonth=now.getMonth()
+    targetYear=now.getFullYear()
+  }else{
+    targetMonth=calMonthNum[sel]
+    const sessYear=viewSession?parseInt(viewSession):now.getFullYear()
+    targetYear=targetMonth>=3?sessYear:sessYear+1
+  }
+  const monthName=['January','February','March','April','May','June','July','August','September','October','November','December'][targetMonth]
+  const daysInMonth=new Date(targetYear,targetMonth+1,0).getDate()
+
+  // Collect daily totals from bundles
+  const dailyData={}
+  const dailyFamilies={}
+  const dailyCount={}
+  for(let d=1;d<=daysInMonth;d++){dailyData[d]=0;dailyFamilies[d]=new Set();dailyCount[d]=0}
+
+  const bundlesSeen=new Set()
+  payFiltered.forEach(p=>{
+    if(bundlesSeen.has(p.bundleID))return
+    bundlesSeen.add(p.bundleID)
+    const b=bundles[p.bundleID]
+    if(!b||!b.paid_at)return
+    const dt=new Date(b.paid_at)
+    if(dt.getMonth()!==targetMonth||dt.getFullYear()!==targetYear)return
+    const day=dt.getDate()
+    dailyData[day]+=(+b.amount||0)
+    dailyCount[day]++
+    if(b.family_code)dailyFamilies[day].add(b.family_code)
+  })
+
+  // Stats
+  let totalMonth=0,maxDay=0,maxDayAmt=0,activeDays=0
+  for(let d=1;d<=daysInMonth;d++){
+    totalMonth+=dailyData[d]
+    if(dailyData[d]>0)activeDays++
+    if(dailyData[d]>maxDayAmt){maxDayAmt=dailyData[d];maxDay=d}
+  }
+  const avgDaily=activeDays>0?totalMonth/activeDays:0
+  const dayNames=['Sun','Mon','Tue','Wed','Thu','Fri','Sat']
+
+  // Bar chart
+  const maxBar=Math.max(maxDayAmt,1)
+  let barHtml='',barLabels=''
+  for(let d=1;d<=daysInMonth;d++){
+    const h=Math.round(dailyData[d]/maxBar*150)
+    const isSun=new Date(targetYear,targetMonth,d).getDay()===0
+    barHtml+='<div style="flex:1;display:flex;align-items:flex-end;justify-content:center">'
+      +'<div title="'+d+' '+monthName+': ₹'+dailyData[d].toLocaleString('en-IN')+'" style="width:100%;max-width:18px;height:'+h+'px;background:'+(dailyData[d]>0?'#22C55E':'var(--border)')+';border-radius:2px 2px 0 0;min-height:2px;'+(isSun?'opacity:0.5':'')+'" ></div></div>'
+    barLabels+='<div style="flex:1;text-align:center;font-size:7px;color:'+(isSun?'#EF4444':'var(--muted)')+'">'+d+'</div>'
+  }
+
+  // Insight cards
+  let insights='<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:16px">'
+  insights+='<div style="background:#F0FDF4;padding:12px;border-radius:8px;border-left:4px solid #22C55E"><div style="font-size:11px;color:#22C55E;font-weight:600">Total '+monthName+'</div><div style="font-size:18px;font-weight:800">₹'+fmtAmt(Math.round(totalMonth))+'</div></div>'
+  insights+='<div style="background:#EFF6FF;padding:12px;border-radius:8px;border-left:4px solid #3B82F6"><div style="font-size:11px;color:#3B82F6;font-weight:600">Avg Per Active Day</div><div style="font-size:18px;font-weight:800">₹'+fmtAmt(Math.round(avgDaily))+'</div></div>'
+  insights+='<div style="background:#FFFBEB;padding:12px;border-radius:8px;border-left:4px solid #F59E0B"><div style="font-size:11px;color:#F59E0B;font-weight:600">Best Day</div><div style="font-size:18px;font-weight:800">'+(maxDay?maxDay+' '+monthName.substring(0,3):'—')+'</div><div style="font-size:10px;color:#6B7280">'+(maxDay?'₹'+fmtAmt(Math.round(maxDayAmt)):'')+'</div></div>'
+  insights+='<div style="background:#F5F3FF;padding:12px;border-radius:8px;border-left:4px solid #8B5CF6"><div style="font-size:11px;color:#8B5CF6;font-weight:600">Collection Days</div><div style="font-size:18px;font-weight:800">'+activeDays+' / '+daysInMonth+'</div></div>'
+  insights+='</div>'
+
+  // Chart card
+  let chartCard='<div class="card" style="margin-bottom:16px;padding:16px"><h3 style="margin-bottom:8px;font-size:14px">Daily Collection — '+monthName+' '+targetYear+'</h3>'
+    +'<div style="display:flex;align-items:flex-end;gap:2px;height:160px;border-bottom:2px solid var(--border)">'+barHtml+'</div>'
+    +'<div style="display:flex;gap:2px;margin-top:3px">'+barLabels+'</div></div>'
+
+  // Table
+  let html='<table><thead><tr><th>Date</th><th>Day</th><th style="text-align:right">Amount (₹)</th><th style="text-align:right">Transactions</th><th style="text-align:right">Families</th></tr></thead><tbody>'
+  let runTotal=0
+  for(let d=1;d<=daysInMonth;d++){
+    const dt=new Date(targetYear,targetMonth,d)
+    const dayName=dayNames[dt.getDay()]
+    const isSun=dt.getDay()===0
+    const amt=dailyData[d]
+    runTotal+=amt
+    const hasData=amt>0
+    html+='<tr style="'+(isSun?'background:#FEF2F2;':'')+(hasData?'':'opacity:0.5')+'">'
+      +'<td style="font-weight:600">'+d+' '+monthName.substring(0,3)+' '+targetYear+'</td>'
+      +'<td style="color:'+(isSun?'#EF4444':'var(--muted)')+'">'+dayName+'</td>'
+      +'<td style="text-align:right;font-weight:'+(hasData?'700':'400')+';color:'+(hasData?'#22C55E':'var(--muted)')+'">'+amt.toLocaleString('en-IN')+'</td>'
+      +'<td style="text-align:right">'+(dailyCount[d]||'—')+'</td>'
+      +'<td style="text-align:right">'+(dailyFamilies[d].size||'—')+'</td></tr>'
+  }
+  html+='<tr style="font-weight:800;background:var(--accent);color:#fff"><td colspan="2">TOTAL</td><td style="text-align:right">'+Math.round(runTotal).toLocaleString('en-IN')+'</td><td style="text-align:right">'+Object.values(dailyCount).reduce((a,b)=>a+b,0)+'</td><td style="text-align:right">—</td></tr>'
+  html+='</tbody></table>'
+
+  $('revTable').innerHTML=insights+chartCard+html
 }
 
 function renderSettings(){
