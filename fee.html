@@ -4185,7 +4185,7 @@ function renderRevenue(){
   if(viewMode==='monthly') renderRevMonthly(monthData,totalAnnualExpected,totalAnnualCollected,totalPrevExpected,totalPrevCollected,grandExpected,grandCollected)
   else if(viewMode==='classwise') renderRevClasswise(stuFiltered)
   else if(viewMode==='source') renderRevSource(payFiltered)
-  else if(viewMode==='cashflow') renderRevCashflow(stuFiltered,payFiltered,calMonthCollected,grandExpected,grandCollected)
+  else if(viewMode==='cashflow') renderRevCashflow(stuFiltered,payFiltered,calMonthCollected,grandExpected,grandCollected,monthData,totalAnnualExpected,totalPrevExpected)
   else if(viewMode==='daily') renderRevDaily(payFiltered)
 }
 
@@ -4277,15 +4277,16 @@ function renderRevSource(payFiltered){
   $('revTable').innerHTML=html
 }
 
-function renderRevCashflow(stuFiltered,payFiltered,calMonthCollected,grandExpected,grandCollected){
+function renderRevCashflow(stuFiltered,payFiltered,calMonthCollected,grandExpected,grandCollected,monthData,totalAnnualExpected,totalPrevExpected){
   const calLabels=['Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec','Jan','Feb','Mar']
+  const calToMonths={Apr:'April',May:'May',Jun:'June',Jul:'July',Aug:'Aug',Sep:'Sep',Oct:'Oct',Nov:'Nov',Dec:'Dec',Jan:'Jan',Feb:'Feb',Mar:'Mar'}
   const now=new Date()
   const curMonth=now.getMonth()
   const calToIdx={3:0,4:1,5:2,6:3,7:4,8:5,9:6,10:7,11:8,0:9,1:10,2:11}
   const currentIdx=calToIdx[curMonth]??0
 
-  // Ideal expected per month (all students' tuition from fee master)
-  const idealMonthly=grandExpected/12
+  // Per-month tuition expected (same as Month-wise view)
+  const monthlyTuitionExpected=monthData[MONTHS[0]]?.expected||0
 
   // Avg monthly actual collection (past months only)
   let pastMonths=0,pastTotal=0
@@ -4297,18 +4298,17 @@ function renderRevCashflow(stuFiltered,payFiltered,calMonthCollected,grandExpect
 
   // Build table
   let cumActual=0,cumIdeal=0,cumProjected=0
-  let html='<table><thead><tr><th>Month</th><th style="text-align:right">Ideal Expected (₹)</th><th style="text-align:right">Actual Cash In (₹)</th><th style="text-align:right">Projected (₹)</th><th style="text-align:right">Variance (₹)</th><th style="text-align:right">Cumulative Actual (₹)</th><th style="text-align:right">Cumulative Ideal (₹)</th><th>Status</th></tr></thead><tbody>'
+  let html='<table><thead><tr><th>Month</th><th style="text-align:right">Expected (₹)</th><th style="text-align:right">Actual Cash In (₹)</th><th style="text-align:right">Projected (₹)</th><th style="text-align:right">Variance (₹)</th><th style="text-align:right">Cumulative Actual (₹)</th><th style="text-align:right">Cumulative Expected (₹)</th><th>Status</th></tr></thead><tbody>'
 
   calLabels.forEach((m,i)=>{
     const isPast=i<=currentIdx
-    const ideal=Math.round(idealMonthly)
+    const mKey=MONTHS[i]
+    const ideal=monthData[mKey]?.expected||0
     const actual=calMonthCollected[m]||0
     cumIdeal+=ideal
-
-    // For past months: projected = actual (already happened)
-    // For future months: projected = avg monthly collection (trending estimate)
-    let projected=isPast?actual:Math.round(avgMonthlyCollection)
     cumActual+=actual
+
+    let projected=isPast?actual:Math.round(avgMonthlyCollection)
     cumProjected+=projected
 
     const variance=isPast?(actual-ideal):0
@@ -4327,9 +4327,15 @@ function renderRevCashflow(stuFiltered,payFiltered,calMonthCollected,grandExpect
       +'<td><span style="background:'+statusColor+';color:#fff;padding:2px 8px;border-radius:999px;font-size:10px;font-weight:700">'+statusText+'</span></td></tr>'
   })
 
+  // Annual + Prev Balance rows
+  const annCol=grandCollected-pastTotal>0?0:0
+  html+='<tr style="background:var(--surface2)"><td style="font-weight:600">Annual Charges</td><td style="text-align:right;color:var(--accent)">'+totalAnnualExpected.toLocaleString('en-IN')+'</td><td colspan="6" style="text-align:center;color:var(--muted);font-size:11px">collected across the year</td></tr>'
+  html+='<tr style="background:var(--surface2)"><td style="font-weight:600">Previous Balance</td><td style="text-align:right;color:var(--accent)">'+totalPrevExpected.toLocaleString('en-IN')+'</td><td colspan="6" style="text-align:center;color:var(--muted);font-size:11px">carried over from last session</td></tr>'
+
   // Projected year-end: actual so far + avg*remaining months
   const monthsLeft=11-currentIdx
   const projectedYearEnd=Math.round(pastTotal+avgMonthlyCollection*monthsLeft)
+  const totalTuitionExpected=monthlyTuitionExpected*12
   const projectedRate=grandExpected?Math.round(projectedYearEnd/grandExpected*100):0
   const totalVariance=Math.round(pastTotal-cumIdeal)
 
@@ -4347,7 +4353,7 @@ function renderRevCashflow(stuFiltered,payFiltered,calMonthCollected,grandExpect
   const shortfallYearEnd=Math.max(grandExpected-projectedYearEnd,0)
 
   let insights='<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-bottom:16px">'
-  insights+='<div style="background:#EFF6FF;padding:12px;border-radius:8px;border-left:4px solid #3B82F6"><div style="font-size:11px;color:#3B82F6;font-weight:600">Avg Monthly Collection</div><div style="font-size:18px;font-weight:800">₹'+fmtAmt(Math.round(avgMonthlyCollection))+'</div><div style="font-size:10px;color:#6B7280">vs Ideal ₹'+fmtAmt(Math.round(idealMonthly))+'/mo</div></div>'
+  insights+='<div style="background:#EFF6FF;padding:12px;border-radius:8px;border-left:4px solid #3B82F6"><div style="font-size:11px;color:#3B82F6;font-weight:600">Avg Monthly Collection</div><div style="font-size:18px;font-weight:800">₹'+fmtAmt(Math.round(avgMonthlyCollection))+'</div><div style="font-size:10px;color:#6B7280">vs Expected ₹'+fmtAmt(Math.round(monthlyTuitionExpected))+'/mo</div></div>'
   insights+='<div style="background:#F0FDF4;padding:12px;border-radius:8px;border-left:4px solid #22C55E"><div style="font-size:11px;color:#22C55E;font-weight:600">Projected Year-End</div><div style="font-size:18px;font-weight:800">₹'+fmtAmt(projectedYearEnd)+' <span style="font-size:12px;font-weight:600">('+projectedRate+'%)</span></div></div>'
   insights+='<div style="background:#FEF2F2;padding:12px;border-radius:8px;border-left:4px solid #EF4444"><div style="font-size:11px;color:#EF4444;font-weight:600">Projected Shortfall</div><div style="font-size:18px;font-weight:800">₹'+fmtAmt(Math.round(shortfallYearEnd))+'</div><div style="font-size:10px;color:#6B7280">will remain uncollected by Mar</div></div>'
   insights+='<div style="background:#FFFBEB;padding:12px;border-radius:8px;border-left:4px solid #F59E0B"><div style="font-size:11px;color:#F59E0B;font-weight:600">Months to Clear All Dues</div><div style="font-size:18px;font-weight:800">'+(monthsToRecover>=99?'N/A':monthsToRecover+' months')+'</div><div style="font-size:10px;color:#6B7280">at current avg pace</div></div>'
