@@ -1726,21 +1726,19 @@ async function refreshExtraFeePays(){
 // student's class. Misc fees: those matching the student's class (and section,
 // if the misc fee targets a specific one).
 function extraFeesFor(stu){
-  const exams=examFees.filter(f=>{
-    const rowIds=f._feeClassIds||[];
-    if(rowIds.length) return rowIds.includes(stu.class_id);
-    return (f._classIds||[]).includes(stu.class_id);
-  }).map(f=>{
-    const lookupKey=f.exam_fee_id+'_'+stu.enrollment_id;
-    const pay=examFeePays[lookupKey]||null;
-    console.log('[fee-debug]',stu.name,f._assessmentName,'efid='+f.exam_fee_id,'eid='+stu.enrollment_id,'key='+lookupKey,'pay=',pay,'is_paid=',pay?.is_paid,'totalKeys='+Object.keys(examFeePays).length);
-    if(!pay){
-      const matchingKeys=Object.keys(examFeePays).filter(k=>k.includes(stu.enrollment_id));
-      if(matchingKeys.length)console.log('[fee-debug] keys with this enrollment:',matchingKeys);
-    }
-    return{kind:'exam', id:f.exam_fee_id, name:f._assessmentName+(labelFromGroupFP(f.class_group)&&labelFromGroupFP(f.class_group)!=='Fee'?' — '+labelFromGroupFP(f.class_group):''),
-    amount:+f.amount||0, pay, assessmentDate:f._assessmentDate||null};
-  });
+  const seenAssess=new Set()
+  const exams=[]
+  for(const f of examFees){
+    const rowIds=f._feeClassIds||[]
+    const matches=rowIds.length?rowIds.includes(stu.class_id):(f._classIds||[]).includes(stu.class_id)
+    if(!matches)continue
+    if(seenAssess.has(f.assessment_id))continue
+    seenAssess.add(f.assessment_id)
+    const lookupKey=f.exam_fee_id+'_'+stu.enrollment_id
+    const pay=examFeePays[lookupKey]||null
+    exams.push({kind:'exam', id:f.exam_fee_id, name:f._assessmentName+(labelFromGroupFP(f.class_group)&&labelFromGroupFP(f.class_group)!=='Fee'?' — '+labelFromGroupFP(f.class_group):''),
+    amount:+f.amount||0, pay, assessmentDate:f._assessmentDate||null})
+  }
   const misc=miscFees.filter(f=>f.class_id===stu.class_id && (!f.section_id||f.section_id===stu.section_id)).map(f=>({
     kind:'misc', id:f.misc_fee_id, name:f.name||'Misc Fee',
     amount:+f.amount||0, pay:miscFeePays[f.misc_fee_id+'_'+stu.enrollment_id]||null
@@ -4159,26 +4157,22 @@ function renderRevenue(){
   let totalMiscExpected=0,totalMiscCollected=0,totalMiscWaived=0
   const examCashByMonth={},miscCashByMonth={}
   calMonthLabels.forEach(m=>{examCashByMonth[m]=0;miscCashByMonth[m]=0})
-  let _revExamDebug={}
   stuFiltered.forEach(stu=>{
     const extras=extraFeesFor(stu)
     extras.forEach(f=>{
       const amt=f.amount||0
       if(f.kind==='exam'){
         if(f.pay?.not_appearing)return
-        const dKey=f.name||f.id
-        if(!_revExamDebug[dKey])_revExamDebug[dKey]={expected:0,collected:0,pending:0,noPay:0,na:0}
-        _revExamDebug[dKey].expected+=amt
-        if(!f.pay)_revExamDebug[dKey].noPay++
         totalExamExpected+=amt
-        if(f.pay?.is_waived){totalExamWaived+=(+f.pay.waived_amount||amt);totalExamCollected+=Math.max(0,amt-(+f.pay.waived_amount||amt));_revExamDebug[dKey].collected+=amt}
-        else if(f.pay?.is_paid){totalExamCollected+=amt;_revExamDebug[dKey].collected+=amt;
+        if(f.pay?.is_waived){totalExamWaived+=amt;totalExamCollected+=amt}
+        else if(f.pay?.is_paid){totalExamCollected+=amt;
           const pd=f.pay.paid_at?new Date(f.pay.paid_at):null
           if(pd){const mo=pd.getMonth(),yr=pd.getFullYear();if((mo>=3&&yr===sessStartYear)||(mo<=2&&yr===sessStartYear+1)){const mk={3:'Apr',4:'May',5:'Jun',6:'Jul',7:'Aug',8:'Sep',9:'Oct',10:'Nov',11:'Dec',0:'Jan',1:'Feb',2:'Mar'}[mo];if(mk)examCashByMonth[mk]+=amt}}
         }
       }else{
+        if(f.pay?.not_appearing)return
         totalMiscExpected+=amt
-        if(f.pay?.is_waived){totalMiscWaived+=(+f.pay.waived_amount||amt);totalMiscCollected+=Math.max(0,amt-(+f.pay.waived_amount||amt))}
+        if(f.pay?.is_waived){totalMiscWaived+=amt;totalMiscCollected+=amt}
         else if(f.pay?.is_paid){totalMiscCollected+=amt;
           const pd=f.pay.paid_at?new Date(f.pay.paid_at):null
           if(pd){const mo=pd.getMonth(),yr=pd.getFullYear();if((mo>=3&&yr===sessStartYear)||(mo<=2&&yr===sessStartYear+1)){const mk={3:'Apr',4:'May',5:'Jun',6:'Jul',7:'Aug',8:'Sep',9:'Oct',10:'Nov',11:'Dec',0:'Jan',1:'Feb',2:'Mar'}[mo];if(mk)miscCashByMonth[mk]+=amt}}
@@ -4186,7 +4180,6 @@ function renderRevenue(){
       }
     })
   })
-  console.log('[rev-exam-debug]',JSON.stringify(_revExamDebug),'totalExpected=',totalExamExpected,'totalCollected=',totalExamCollected,'pending=',totalExamExpected-totalExamCollected)
   // Add exam/misc cash to calMonthCollected
   calMonthLabels.forEach(m=>{calMonthCollected[m]+=(examCashByMonth[m]||0)+(miscCashByMonth[m]||0)})
 
