@@ -865,14 +865,23 @@ tbody tr:nth-child(n+4){animation-delay:.08s}
       <!-- OBSERVATIONS -->
       <div id="mk-obs" style="display:none">
         <button class="back-btn" onclick="openMkSub('mk-menu')">&#8592; Back</button>
-        <div class="page-head"><div><h2>Observations</h2><p>Write observations for all students in your class</p></div></div>
-        <div id="mtObsDeadlineInfo" style="display:none;margin-bottom:14px"></div>
-        <div class="card" style="margin-bottom:18px"><div class="form-row" style="margin-bottom:0;align-items:flex-end">
-          <div class="field-grp"><label>Search</label><input id="mtObsSearch" placeholder="Name or roll…" oninput="filterMtObservations()"></div>
-          <button class="btn btn-primary btn-sm" id="mtObsSaveAllBtn" onclick="mtObsSaveAll()" style="display:none;white-space:nowrap">Save All</button>
-        </div></div>
-        <div id="mtObsProgressBar" style="display:none;margin-bottom:14px"></div>
-        <div id="mtObsBody"><div class="loading-row"><div class="spinner"></div></div></div>
+        <div class="page-head"><div><h2>Observations</h2><p>Write and view observations for your class</p></div></div>
+        <div class="tab-row" style="margin-bottom:14px">
+          <button class="tab-btn active" onclick="switchMtObsTab('write',this)">Write</button>
+          <button class="tab-btn" onclick="switchMtObsTab('view',this);loadMtObsViewAll()">View All</button>
+        </div>
+        <div id="mtObsTab-write">
+          <div id="mtObsDeadlineInfo" style="display:none;margin-bottom:14px"></div>
+          <div class="card" style="margin-bottom:18px"><div class="form-row" style="margin-bottom:0;align-items:flex-end">
+            <div class="field-grp"><label>Search</label><input id="mtObsSearch" placeholder="Name or roll…" oninput="filterMtObservations()"></div>
+            <button class="btn btn-primary btn-sm" id="mtObsSaveAllBtn" onclick="mtObsSaveAll()" style="display:none;white-space:nowrap">Save All</button>
+          </div></div>
+          <div id="mtObsProgressBar" style="display:none;margin-bottom:14px"></div>
+          <div id="mtObsBody"><div class="loading-row"><div class="spinner"></div></div></div>
+        </div>
+        <div id="mtObsTab-view" style="display:none">
+          <div id="mtObsViewBody"><div class="loading-row"><div class="spinner"></div></div></div>
+        </div>
       </div>
     </div>
 
@@ -5228,6 +5237,98 @@ async function mtObsSaveAll(){
     })
   }
   _mtObsUpdateProgress()
+}
+
+function switchMtObsTab(tab,btn){
+  document.querySelectorAll('[id^="mtObsTab-"]').forEach(d=>d.style.display='none')
+  const el=$('mtObsTab-'+tab);if(el)el.style.display=''
+  btn.closest('.tab-row').querySelectorAll('.tab-btn').forEach(b=>b.classList.remove('active'))
+  btn.classList.add('active')
+}
+let _mtObsViewLevel='students'
+async function loadMtObsViewAll(){
+  const el=$('mtObsViewBody');if(!el)return;ldg(el)
+  _mtObsViewLevel='students'
+  if(!SESS||!MY_CLASS){emp(el,'No class assigned.');return}
+  try{
+  const cn=MY_CLASS.classes?.name||'?',sn=MY_CLASS.class_sections?.name||''
+  const{data:students}=await sb.from('student_enrollments').select('enrollment_id,roll_no,students(student_id,full_name,father_name)').eq('session_id',SESS.session_id).eq('class_id',MY_CLASS.class_id).eq('section_id',MY_CLASS.section_id).eq('status','active').eq('relieved',false).order('roll_no')
+  if(!students?.length){emp(el,'No students found.');return}
+  const sids=students.map(s=>s.students?.student_id).filter(Boolean)
+  const[obsRes,mapRes]=await Promise.all([
+    sb.from('student_observations').select('student_id,teacher_id').eq('session_id',SESS.session_id).in('student_id',sids),
+    sb.from('teacher_subject_class_map').select('teacher_id').eq('session_id',SESS.session_id).eq('class_id',MY_CLASS.class_id).eq('section_id',MY_CLASS.section_id)
+  ])
+  const obs=obsRes.data||[],totalTeachers=[...new Set((mapRes.data||[]).map(m=>m.teacher_id))].length
+  let h='<div style="margin-bottom:10px;font-size:14px;font-weight:700;color:var(--ink)">'+esc(cn)+(sn?'-'+esc(sn):'')+' — All Observations</div>'
+  h+='<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px">'
+  students.forEach(s=>{
+    const sid=s.students?.student_id||''
+    const filled=obs.filter(o=>o.student_id===sid).length
+    const pct=totalTeachers?Math.round(filled/totalTeachers*100):0
+    const statusCol=pct>=100?'#16A34A':pct>0?'#D97706':'#9CA3AF'
+    const initials=(s.students?.full_name||'?').split(' ').map(w=>w[0]).join('').substring(0,2).toUpperCase()
+    h+='<div onclick="openMtObsFile(\''+sid+'\')" style="cursor:pointer;background:#fff;border:1.5px solid var(--line);border-radius:10px;padding:12px;transition:transform .15s,box-shadow .15s;display:flex;align-items:center;gap:10px" onmouseenter="this.style.transform=\'translateY(-2px)\';this.style.boxShadow=\'0 4px 15px rgba(0,0,0,.06)\'" onmouseleave="this.style.transform=\'none\';this.style.boxShadow=\'none\'">'
+      +'<div style="width:36px;height:36px;border-radius:8px;background:#F3F4F6;display:flex;align-items:center;justify-content:center;color:#6B7280;font-weight:800;font-size:13px;flex-shrink:0">'+initials+'</div>'
+      +'<div style="flex:1;min-width:0">'
+      +'<div style="font-weight:700;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+esc(s.students?.full_name||'?')+'</div>'
+      +'<div style="font-size:10.5px;color:var(--ink-soft)">Roll '+esc(String(s.roll_no||'—'))+'</div>'
+      +'<div style="height:3px;background:#E5E7EB;border-radius:2px;margin-top:5px;overflow:hidden"><div style="width:'+pct+'%;height:100%;background:'+statusCol+';border-radius:2px"></div></div>'
+      +'</div>'
+      +'<span style="font-size:9px;font-weight:700;color:'+statusCol+'">'+filled+'/'+totalTeachers+'</span>'
+      +'</div>'
+  })
+  h+='</div>'
+  el.innerHTML=h
+  }catch(e){console.error(e);emp(el,'Error: '+e.message)}
+}
+async function openMtObsFile(studentId){
+  const el=$('mtObsViewBody');if(!el)return;ldg(el)
+  _mtObsViewLevel='file'
+  try{
+  const cn=MY_CLASS.classes?.name||'?',sn=MY_CLASS.class_sections?.name||''
+  const[stuRes,obsRes,mapRes]=await Promise.all([
+    sb.from('students').select('student_id,full_name,father_name').eq('student_id',studentId).single(),
+    sb.from('student_observations').select('*').eq('session_id',SESS.session_id).eq('student_id',studentId),
+    sb.from('teacher_subject_class_map').select('teacher_id,subject_id,subjects(name),teachers(full_name)').eq('session_id',SESS.session_id).eq('class_id',MY_CLASS.class_id).eq('section_id',MY_CLASS.section_id)
+  ])
+  const stu=stuRes.data,obs=obsRes.data||[],maps=mapRes.data||[]
+  const uniqueTeachers=[...new Map(maps.map(m=>[m.teacher_id,m])).values()]
+  const teacherObs=uniqueTeachers.map(t=>{
+    const o=obs.find(o=>o.teacher_id===t.teacher_id)
+    const subs=[...new Set(maps.filter(m=>m.teacher_id===t.teacher_id).map(m=>m.subjects?.name||'?'))]
+    return{name:t.teachers?.full_name||'?',subjects:subs,observation:o?.observation||null,date:o?.updated_at||o?.created_at||null}
+  })
+  const initials=(stu?.full_name||'?').split(' ').map(w=>w[0]).join('').substring(0,2).toUpperCase()
+  let h='<div style="max-width:600px;margin:0 auto">'
+  h+='<div style="margin-bottom:14px"><button class="btn btn-ghost btn-sm" onclick="loadMtObsViewAll()" style="font-size:13px">&larr; All Students</button></div>'
+  h+='<div style="background:#fff;border:1.5px solid var(--line);border-radius:16px;overflow:hidden">'
+  h+='<div style="background:linear-gradient(135deg,#4F46E5,#6366F1);padding:20px 22px;display:flex;align-items:center;gap:14px">'
+  h+='<div style="width:50px;height:50px;border-radius:12px;background:rgba(255,255,255,.2);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:900;font-size:18px;border:2px solid rgba(255,255,255,.3)">'+initials+'</div>'
+  h+='<div><div style="font-size:18px;font-weight:900;color:#fff">'+esc(stu?.full_name||'?')+'</div>'
+    +'<div style="font-size:12px;color:rgba(255,255,255,.75);margin-top:2px">'+esc(cn)+(sn?'-'+esc(sn):'')+' · s/o '+esc(stu?.father_name||'—')+'</div></div></div>'
+  h+='<div style="padding:18px 22px">'
+  if(!teacherObs.length){
+    h+='<div style="text-align:center;padding:24px;color:var(--ink-faint)">No subject teachers assigned.</div>'
+  } else {
+    teacherObs.forEach(t=>{
+      h+='<div style="margin-bottom:14px;border-left:3px solid '+(t.observation?'#6366F1':'#D1D5DB')+';padding-left:14px">'
+        +'<div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:4px">'
+        +'<div><span style="font-weight:800;font-size:13px;color:var(--ink)">'+esc(t.subjects.join(' · '))+'</span></div>'
+        +(t.observation?'<span style="font-size:10px;font-weight:700;padding:2px 8px;border-radius:999px;background:#DCFCE7;color:#16A34A">Done</span>':'<span style="font-size:10px;font-weight:700;padding:2px 8px;border-radius:999px;background:#FEF3C7;color:#92400E">Pending</span>')
+        +'</div>'
+        +'<div style="font-size:11px;color:var(--ink-soft);margin-bottom:5px">by '+esc(t.name)+(t.date?' · '+new Date(t.date).toLocaleDateString('en-IN',{day:'2-digit',month:'short',year:'numeric'}):'')+'</div>'
+      if(t.observation){
+        h+='<div style="font-size:13px;line-height:1.6;color:var(--ink);background:var(--lav-50);border-radius:8px;padding:10px 12px">'+esc(t.observation)+'</div>'
+      } else {
+        h+='<div style="font-size:12px;color:var(--ink-faint);font-style:italic">No observation written yet.</div>'
+      }
+      h+='</div>'
+    })
+  }
+  h+='</div></div></div>'
+  el.innerHTML=h
+  }catch(e){console.error(e);emp(el,'Error: '+e.message)}
 }
 
 </script>
