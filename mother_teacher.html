@@ -5252,7 +5252,7 @@ async function loadMtObsViewAll(){
   if(!SESS||!MY_CLASS){emp(el,'No class assigned.');return}
   try{
   const cn=MY_CLASS.classes?.name||'?',sn=MY_CLASS.class_sections?.name||''
-  const{data:students}=await sb.from('student_enrollments').select('enrollment_id,roll_no,students(student_id,full_name,father_name)').eq('session_id',SESS.session_id).eq('class_id',MY_CLASS.class_id).eq('section_id',MY_CLASS.section_id).eq('status','active').eq('relieved',false).order('roll_no')
+  const{data:students}=await sb.from('student_enrollments').select('enrollment_id,roll_no,students(student_id,full_name,father_name,photo_url)').eq('session_id',SESS.session_id).eq('class_id',MY_CLASS.class_id).eq('section_id',MY_CLASS.section_id).eq('status','active').eq('relieved',false).order('roll_no')
   if(!students?.length){emp(el,'No students found.');return}
   const sids=students.map(s=>s.students?.student_id).filter(Boolean)
   const[obsRes,mapRes]=await Promise.all([
@@ -5267,9 +5267,11 @@ async function loadMtObsViewAll(){
     const filled=obs.filter(o=>o.student_id===sid).length
     const pct=totalTeachers?Math.round(filled/totalTeachers*100):0
     const statusCol=pct>=100?'#16A34A':pct>0?'#D97706':'#9CA3AF'
+    const photo=s.students?.photo_url
     const initials=(s.students?.full_name||'?').split(' ').map(w=>w[0]).join('').substring(0,2).toUpperCase()
+    const avatar=photo?'<img src="'+esc(photo)+'" loading="lazy" decoding="async" style="width:36px;height:36px;border-radius:8px;object-fit:cover;flex-shrink:0" onerror="this.style.display=\'none\';this.nextElementSibling.style.display=\'flex\'"><div style="width:36px;height:36px;border-radius:8px;background:#F3F4F6;display:none;align-items:center;justify-content:center;color:#6B7280;font-weight:800;font-size:13px;flex-shrink:0">'+initials+'</div>':'<div style="width:36px;height:36px;border-radius:8px;background:#F3F4F6;display:flex;align-items:center;justify-content:center;color:#6B7280;font-weight:800;font-size:13px;flex-shrink:0">'+initials+'</div>'
     h+='<div onclick="openMtObsFile(\''+sid+'\')" style="cursor:pointer;background:#fff;border:1.5px solid var(--line);border-radius:10px;padding:12px;transition:transform .15s,box-shadow .15s;display:flex;align-items:center;gap:10px" onmouseenter="this.style.transform=\'translateY(-2px)\';this.style.boxShadow=\'0 4px 15px rgba(0,0,0,.06)\'" onmouseleave="this.style.transform=\'none\';this.style.boxShadow=\'none\'">'
-      +'<div style="width:36px;height:36px;border-radius:8px;background:#F3F4F6;display:flex;align-items:center;justify-content:center;color:#6B7280;font-weight:800;font-size:13px;flex-shrink:0">'+initials+'</div>'
+      +avatar
       +'<div style="flex:1;min-width:0">'
       +'<div style="font-weight:700;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+esc(s.students?.full_name||'?')+'</div>'
       +'<div style="font-size:10.5px;color:var(--ink-soft)">Roll '+esc(String(s.roll_no||'—'))+'</div>'
@@ -5288,7 +5290,7 @@ async function openMtObsFile(studentId){
   try{
   const cn=MY_CLASS.classes?.name||'?',sn=MY_CLASS.class_sections?.name||''
   const[stuRes,obsRes,mapRes]=await Promise.all([
-    sb.from('students').select('student_id,full_name,father_name').eq('student_id',studentId).single(),
+    sb.from('students').select('student_id,full_name,father_name,photo_url').eq('student_id',studentId).single(),
     sb.from('student_observations').select('*').eq('session_id',SESS.session_id).eq('student_id',studentId),
     sb.from('teacher_subject_class_map').select('teacher_id,subject_id,subjects(name),teachers(full_name)').eq('session_id',SESS.session_id).eq('class_id',MY_CLASS.class_id).eq('section_id',MY_CLASS.section_id)
   ])
@@ -5299,12 +5301,17 @@ async function openMtObsFile(studentId){
     const subs=[...new Set(maps.filter(m=>m.teacher_id===t.teacher_id).map(m=>m.subjects?.name||'?'))]
     return{name:t.teachers?.full_name||'?',subjects:subs,observation:o?.observation||null,date:o?.updated_at||o?.created_at||null}
   })
+  const photo=stu?.photo_url
   const initials=(stu?.full_name||'?').split(' ').map(w=>w[0]).join('').substring(0,2).toUpperCase()
   let h='<div style="max-width:600px;margin:0 auto">'
   h+='<div style="margin-bottom:14px"><button class="btn btn-ghost btn-sm" onclick="loadMtObsViewAll()" style="font-size:13px">&larr; All Students</button></div>'
   h+='<div style="background:#fff;border:1.5px solid var(--line);border-radius:16px;overflow:hidden">'
   h+='<div style="background:linear-gradient(135deg,#4F46E5,#6366F1);padding:20px 22px;display:flex;align-items:center;gap:14px">'
-  h+='<div style="width:50px;height:50px;border-radius:12px;background:rgba(255,255,255,.2);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:900;font-size:18px;border:2px solid rgba(255,255,255,.3)">'+initials+'</div>'
+  if(photo){
+    h+='<img src="'+esc(photo)+'" loading="lazy" decoding="async" style="width:50px;height:50px;border-radius:12px;object-fit:cover;border:2px solid rgba(255,255,255,.3)">'
+  } else {
+    h+='<div style="width:50px;height:50px;border-radius:12px;background:rgba(255,255,255,.2);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:900;font-size:18px;border:2px solid rgba(255,255,255,.3)">'+initials+'</div>'
+  }
   h+='<div><div style="font-size:18px;font-weight:900;color:#fff">'+esc(stu?.full_name||'?')+'</div>'
     +'<div style="font-size:12px;color:rgba(255,255,255,.75);margin-top:2px">'+esc(cn)+(sn?'-'+esc(sn):'')+' · s/o '+esc(stu?.father_name||'—')+'</div></div></div>'
   h+='<div style="padding:18px 22px">'
