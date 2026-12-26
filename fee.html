@@ -1048,7 +1048,7 @@ async function loadAll(){
       });
 
       // Misc fees: unlocked ones for this session (already carry class_id/section_id).
-      const{data:mfRows}=await sb.from('misc_fees').select('*').eq('session_id',viewSession||'').eq('is_collection_unlocked',true).neq('is_archived',true);
+      const{data:mfRows}=await sb.from('misc_fees').select('*').eq('session_id',viewSession||'');
       miscFees=mfRows||[];
 
       // Payment status for both (single source of truth, shared with teachers).
@@ -1735,7 +1735,7 @@ async function refreshExtraFeePays(){
       });
     }
     // Re-fetch misc fees
-    const{data:mfRows}=await sb.from('misc_fees').select('*').eq('session_id',viewSession||'').eq('is_collection_unlocked',true).neq('is_archived',true);
+    const{data:mfRows}=await sb.from('misc_fees').select('*').eq('session_id',viewSession||'');
     if(mfRows)miscFees=mfRows;
     // Re-fetch payments (use selectInChunks to avoid Supabase 1000-row default limit)
     const efPayIds=examFees.map(f=>f.exam_fee_id);
@@ -1752,7 +1752,8 @@ async function refreshExtraFeePays(){
 // Which exam fees apply to a student? Those whose assessment includes the
 // student's class. Misc fees: those matching the student's class (and section,
 // if the misc fee targets a specific one).
-function extraFeesFor(stu){
+function extraFeesFor(stu,opts){
+  const all=opts&&opts.all
   const seenAssess=new Set()
   const exams=[]
   for(const f of examFees){
@@ -1766,7 +1767,8 @@ function extraFeesFor(stu){
     exams.push({kind:'exam', id:f.exam_fee_id, name:f._assessmentName+(labelFromGroupFP(f.class_group)&&labelFromGroupFP(f.class_group)!=='Fee'?' — '+labelFromGroupFP(f.class_group):''),
     amount:+f.amount||0, pay, assessmentDate:f._assessmentDate||null, unlocked:!!f.is_collection_unlocked})
   }
-  const misc=miscFees.filter(f=>f.class_id===stu.class_id && (!f.section_id||f.section_id===stu.section_id)).map(f=>({
+  const mfSource=all?miscFees:miscFees.filter(f=>f.is_collection_unlocked&&!f.is_archived)
+  const misc=mfSource.filter(f=>f.class_id===stu.class_id && (!f.section_id||f.section_id===stu.section_id)).map(f=>({
     kind:'misc', id:f.misc_fee_id, name:f.name||'Misc Fee',
     amount:+f.amount||0, pay:miscFeePays[f.misc_fee_id+'_'+stu.enrollment_id]||null
   }));
@@ -4241,7 +4243,42 @@ async function deleteFeeReminder(id){
 }
 
 // ═══════════ REVENUE TRACKER ═══════════
-function renderRevenue(){
+let _prevSessMarchCache=null
+let _prevSessMarchSessionId=null
+async function loadPrevSessionMarch(classFilter){
+  const idx=availableSessions.indexOf(viewSession)
+  if(idx<=0)return{expected:0,collected:0}
+  const prevSessId=availableSessions[idx-1]
+  if(_prevSessMarchSessionId!==prevSessId){
+    _prevSessMarchCache=null;_prevSessMarchSessionId=prevSessId
+  }
+  if(!_prevSessMarchCache){
+    const[enrRes,fmRes]=await Promise.all([
+      sb.from('student_enrollments').select('enrollment_id,student_id,class_id,stream_id,status').eq('session_id',prevSessId),
+      sb.from('fee_master').select('*').eq('session_id',prevSessId)
+    ])
+    const prevEnr=(enrRes.data||[]).filter(e=>e.status==='active')
+    const prevFM={};(fmRes.data||[]).forEach(f=>{
+      const cid=f.class_id;if(!prevFM[cid])prevFM[cid]={};prevFM[cid][f.stream_id||'_']=f
+    })
+    const prevEids=prevEnr.map(e=>e.enrollment_id)
+    const alRes=prevEids.length?await selectInChunks('payment_allocations','amount,enrollment_id,head','enrollment_id',prevEids):{data:[]}
+    const marchPays={};(alRes.data||[]).forEach(a=>{if(a.head==='Mar'){marchPays[a.enrollment_id]=(marchPays[a.enrollment_id]||0)+(+a.amount||0)}})
+    _prevSessMarchCache={enrollments:prevEnr,feeMaster:prevFM,marchPays}
+  }
+  const c=_prevSessMarchCache
+  const curStuIds=new Set(students.filter(s=>s.status==='active'&&!s.relieved).map(s=>s.student_id))
+  const matchEnr=c.enrollments.filter(e=>curStuIds.has(e.student_id))
+  const filtered=classFilter?matchEnr.filter(e=>{const curStu=students.find(s=>s.student_id===e.student_id);return curStu&&curStu.class_id===classFilter}):matchEnr
+  let expected=0,collected=0
+  filtered.forEach(e=>{
+    const fm=c.feeMaster[e.class_id];const fRow=fm?(fm[e.stream_id||'_']||fm['_']):null
+    if(fRow)expected+=(+fRow.tuition||0)
+    collected+=(c.marchPays[e.enrollment_id]||0)
+  })
+  return{expected,collected}
+}
+async function renderRevenue(){
   const classFilter=$('revClassFilter')?.value||''
   const viewMode=$('revViewMode')?.value||'monthly'
   const mfEl=$('revMonthFilter')
@@ -4252,6 +4289,9 @@ function renderRevenue(){
 
   // Filter students
   const stuFiltered=classFilter?students.filter(s=>s.class_id===classFilter&&s.status==='active'&&!s.relieved):students.filter(s=>s.status==='active'&&!s.relieved)
+
+  // Load prev session March data
+  const prevMarch=await loadPrevSessionMarch(classFilter)
 
   // Per-month expected (tuition) for each student
   const monthData={}
@@ -4313,11 +4353,12 @@ function renderRevenue(){
   const examCashByMonth={},miscCashByMonth={}
   calMonthLabels.forEach(m=>{examCashByMonth[m]=0;miscCashByMonth[m]=0})
   stuFiltered.forEach(stu=>{
-    const extras=extraFeesFor(stu)
+    const extras=extraFeesFor(stu,{all:true})
     extras.forEach(f=>{
       const amt=f.amount||0
       if(f.kind==='exam'){
         if(f.pay?.not_appearing)return
+        if(f.pay?.is_na)return
         totalExamExpected+=amt
         if(f.pay?.is_waived){totalExamWaived+=amt}
         else if(f.pay?.is_paid){totalExamCollected+=amt;
@@ -4326,6 +4367,7 @@ function renderRevenue(){
         }
       }else{
         if(f.pay?.not_appearing)return
+        if(f.pay?.is_na)return
         totalMiscExpected+=amt
         if(f.pay?.is_waived){totalMiscWaived+=amt}
         else if(f.pay?.is_paid){totalMiscCollected+=amt;
@@ -4341,8 +4383,8 @@ function renderRevenue(){
   // Grand totals
   let grandExpected=0,grandCollected=0
   MONTHS.forEach(m=>{grandExpected+=monthData[m].expected;grandCollected+=monthData[m].collected})
-  grandExpected+=totalAnnualExpected+totalPrevExpected+totalExamExpected+totalMiscExpected
-  grandCollected+=totalAnnualCollected+totalPrevCollected+totalExamCollected+totalMiscCollected
+  grandExpected+=prevMarch.expected+totalAnnualExpected+totalPrevExpected+totalExamExpected+totalMiscExpected
+  grandCollected+=prevMarch.collected+totalAnnualCollected+totalPrevCollected+totalExamCollected+totalMiscCollected
   const grandWaived=totalExamWaived+totalMiscWaived
   const collectionRate=grandExpected?Math.round(grandCollected/grandExpected*100):0
   const shortfall=grandExpected-grandCollected-grandWaived
@@ -4376,7 +4418,7 @@ function renderRevenue(){
 
   // Table based on view mode
   const extraTotals={examExp:totalExamExpected,examCol:totalExamCollected,examWv:totalExamWaived,miscExp:totalMiscExpected,miscCol:totalMiscCollected,miscWv:totalMiscWaived}
-  if(viewMode==='monthly') renderRevMonthly(monthData,totalAnnualExpected,totalAnnualCollected,totalPrevExpected,totalPrevCollected,grandExpected,grandCollected,calMonthCollected,extraTotals,stuFiltered,payFiltered)
+  if(viewMode==='monthly') renderRevMonthly(monthData,totalAnnualExpected,totalAnnualCollected,totalPrevExpected,totalPrevCollected,grandExpected,grandCollected,calMonthCollected,extraTotals,stuFiltered,payFiltered,prevMarch)
   else if(viewMode==='classwise') renderRevClasswise(stuFiltered,extraTotals)
   else if(viewMode==='source') renderRevSource(payFiltered,stuFiltered)
   else if(viewMode==='cashflow') renderRevCashflow(stuFiltered,payFiltered,calMonthCollected,grandExpected,grandCollected,monthData,totalAnnualExpected,totalPrevExpected,extraTotals)
@@ -4385,7 +4427,7 @@ function renderRevenue(){
 
 function fmtAmt(n){return n>=100000?(n/100000).toFixed(2)+'L':n>=1000?(n/1000).toFixed(1)+'K':n.toLocaleString('en-IN')}
 
-function renderRevMonthly(monthData,annExp,annCol,prevExp,prevCol,grandExp,grandCol,calMonthCollected,extraTotals,stuFiltered,payFiltered){
+function renderRevMonthly(monthData,annExp,annCol,prevExp,prevCol,grandExp,grandCol,calMonthCollected,extraTotals,stuFiltered,payFiltered,prevMarch){
   const calLabels=['Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec','Jan','Feb','Mar']
   // Build per-class per-month data
   const classMonthData={}
@@ -4419,6 +4461,12 @@ function renderRevMonthly(monthData,annExp,annCol,prevExp,prevCol,grandExp,grand
   const calMonthNums=[3,4,5,6,7,8,9,10,11,0,1,2]
   const sYear=viewSession?parseInt(viewSession):now.getFullYear()
   const totalStu=stuFiltered?stuFiltered.length:0
+  // Prev session March row (before April)
+  if(prevMarch&&prevMarch.expected>0){
+    const pmE=prevMarch.expected,pmC=prevMarch.collected,pmO=pmE-pmC,pmR=pmE?Math.round(pmC/pmE*100):0
+    const pmColor=pmR>=90?'#22C55E':pmR>=60?'#F59E0B':'#EF4444'
+    html+='<tr style="background:rgba(99,102,241,.06);font-style:italic"><td style="font-weight:600;color:var(--muted)">Mar <span style="font-size:10px">(prev session)</span></td><td style="text-align:right">'+pmE.toLocaleString('en-IN')+'</td><td style="text-align:right;color:var(--muted)">—</td><td style="text-align:right;color:#22C55E">'+pmC.toLocaleString('en-IN')+'</td><td style="text-align:right;color:#EF4444">'+(pmO>0?pmO.toLocaleString('en-IN'):'—')+'</td><td></td><td style="text-align:right"><span style="background:'+pmColor+';color:#fff;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700">'+pmR+'%</span></td></tr>'
+  }
   MONTHS.forEach((m,i)=>{
     const e=monthData[m].expected,c=monthData[m].collected,o=e-c,r=e?Math.round(c/e*100):0
     const cashIn=calMonthCollected[calLabels[i]]||0
@@ -4484,9 +4532,9 @@ function renderRevClasswise(stuFiltered,extraTotals){
     stuExp+=Math.max(0,getAnnualCharge(stu)-annWaived)
     stuExp+=(stu.prevBalance||0)
     // Add exam & misc fees
-    const extras=extraFeesFor(stu)
+    const extras=extraFeesFor(stu,{all:true})
     extras.forEach(f=>{
-      if(f.kind==='exam'&&f.pay?.not_appearing)return
+      if(f.pay?.not_appearing||f.pay?.is_na)return
       const amt=f.amount||0
       stuExp+=amt
       if(f.pay?.is_waived){classMap[cn].collected+=Math.max(0,amt-(+f.pay.waived_amount||amt))}
@@ -4536,7 +4584,7 @@ function renderRevSource(payFiltered,stuFiltered){
   const calMapS={3:'Apr',4:'May',5:'Jun',6:'Jul',7:'Aug',8:'Sep',9:'Oct',10:'Nov',11:'Dec',0:'Jan',1:'Feb',2:'Mar'}
   if(stuFiltered){
     stuFiltered.forEach(stu=>{
-      const extras=extraFeesFor(stu)
+      const extras=extraFeesFor(stu,{all:true})
       extras.forEach(f=>{
         if(!f.pay?.is_paid)return
         const amt=f.amount||0
@@ -4696,7 +4744,7 @@ function renderRevDaily(payFiltered,stuFiltered){
   if(stuFiltered){
     const efSeen=new Set()
     stuFiltered.forEach(stu=>{
-      const extras=extraFeesFor(stu)
+      const extras=extraFeesFor(stu,{all:true})
       extras.forEach(f=>{
         if(!f.pay?.is_paid||!f.pay.paid_at)return
         const key=f.kind+'_'+f.id+'_'+stu.enrollment_id
