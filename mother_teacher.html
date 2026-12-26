@@ -872,10 +872,6 @@ tbody tr:nth-child(n+4){animation-delay:.08s}
         </div>
         <div id="mtObsTab-write">
           <div id="mtObsDeadlineInfo" style="display:none;margin-bottom:14px"></div>
-          <div class="card" style="margin-bottom:18px"><div class="form-row" style="margin-bottom:0;align-items:flex-end">
-            <div class="field-grp"><label>Search</label><input id="mtObsSearch" placeholder="Name or roll…" oninput="filterMtObservations()"></div>
-            <button class="btn btn-primary btn-sm" id="mtObsSaveAllBtn" onclick="mtObsSaveAll()" style="display:none;white-space:nowrap">Save All</button>
-          </div></div>
           <div id="mtObsProgressBar" style="display:none;margin-bottom:14px"></div>
           <div id="mtObsBody"><div class="loading-row"><div class="spinner"></div></div></div>
         </div>
@@ -5145,13 +5141,13 @@ function viewMTNotice(id){
 // ═══════════════════════════════════════════════════════════════
 // MOTHER TEACHER OBSERVATIONS
 // ═══════════════════════════════════════════════════════════════
-let _mtObsRaw=[],_mtObsActive=false
+let _mtObsRaw=[],_mtObsActive=false,_mtObsIdx=0,_mtObsVoiceRec=null,_mtObsVoiceLang='en-IN'
 async function loadMtObservations(){
   const el=$('mtObsBody');if(!el)return;ldg(el)
   if(!MY_CLASS||!SESS){emp(el,'No class assigned.');return}
   const tid=MY_CLASS.teacher_id||window.TEACHER_ID
   const[stuRes,obsRes,dlRes]=await Promise.all([
-    sb.from('student_enrollments').select('enrollment_id,roll_no,students(full_name,father_name,student_id)').eq('class_id',MY_CLASS.class_id).eq('section_id',MY_CLASS.section_id).eq('session_id',SESS.session_id).eq('status','active').eq('relieved',false).order('roll_no'),
+    sb.from('student_enrollments').select('enrollment_id,roll_no,students(full_name,father_name,student_id,photo_url)').eq('class_id',MY_CLASS.class_id).eq('section_id',MY_CLASS.section_id).eq('session_id',SESS.session_id).eq('status','active').eq('relieved',false).order('roll_no'),
     sb.from('student_observations').select('*').eq('teacher_id',tid).eq('session_id',SESS.session_id).eq('class_id',MY_CLASS.class_id).eq('section_id',MY_CLASS.section_id),
     sb.from('observation_deadlines').select('*').eq('session_id',SESS.session_id).eq('is_active',true).order('created_at',{ascending:false}).limit(1)
   ])
@@ -5160,83 +5156,162 @@ async function loadMtObservations(){
   const obsMap={};existingObs.forEach(o=>{obsMap[o.student_id]=o})
   _mtObsRaw=students.map(s=>({...s,obs:obsMap[s.students?.student_id]||null}))
   const dlEl=$('mtObsDeadlineInfo')
-  const saveBtn=$('mtObsSaveAllBtn')
   if(!_mtObsActive&&dlEl){
     dlEl.style.display='';dlEl.innerHTML='<div class="card" style="padding:10px 16px;border-left:4px solid #9CA3AF;background:#F9FAFB"><span style="font-weight:700;font-size:12.5px;color:var(--ink-soft)">Observations are currently closed by admin.</span></div>'
-    if(saveBtn)saveBtn.style.display='none'
   } else if(deadline&&dlEl){
     const dl=new Date(deadline.deadline_date),now=new Date(),overdue=now>dl
     dlEl.style.display='';dlEl.innerHTML='<div class="card" style="padding:10px 16px;border-left:4px solid '+(overdue?'#EF4444':'#3B82F6')+'"><span style="font-weight:700;font-size:12.5px">'+(overdue?'Deadline passed':'Deadline')+': </span><span style="font-size:12.5px">'+dl.toLocaleDateString('en-IN',{day:'2-digit',month:'short',year:'numeric'})+' '+dl.toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'})+'</span></div>'
-    if(saveBtn)saveBtn.style.display=''
-  } else if(dlEl){dlEl.style.display='none';if(saveBtn)saveBtn.style.display=''}
-  renderMtObs(_mtObsRaw)
-}
-function filterMtObservations(){
-  const q=($('mtObsSearch')?.value||'').toLowerCase()
-  renderMtObs(_mtObsRaw.filter(s=>!q||s.students?.full_name?.toLowerCase().includes(q)||String(s.roll_no).includes(q)))
+  } else if(dlEl){dlEl.style.display='none'}
+  _mtObsIdx=0
+  _mtObsUpdateProgress()
+  mtObsRenderPage()
 }
 function _mtObsUpdateProgress(){
   const bar=$('mtObsProgressBar')
   if(!bar||!_mtObsRaw.length){if(bar)bar.style.display='none';return}
-  let done=0;_mtObsRaw.forEach(s=>{
-    const ta=document.getElementById('mtobs_ta_'+s.enrollment_id)
-    if(ta&&ta.value.trim())done++;else if(s.obs?.observation)done++
-  })
+  let done=0;_mtObsRaw.forEach(s=>{if(s.obs?.observation)done++})
   const total=_mtObsRaw.length,pct=total?Math.round(done/total*100):0
   const color=pct>=100?'#16A34A':pct>0?'#F59E0B':'#E5E7EB'
   bar.style.display=''
   bar.innerHTML='<div style="display:flex;align-items:center;gap:10px"><div style="flex:1;height:10px;background:#E5E7EB;border-radius:5px;overflow:hidden"><div style="width:'+pct+'%;height:100%;background:'+color+';border-radius:5px;transition:width .3s"></div></div><span style="font-size:13px;font-weight:700;min-width:80px;text-align:right">'+done+'/'+total+' done</span></div>'
 }
-function renderMtObs(students){
+function mtObsRenderPage(){
   const el=$('mtObsBody');if(!el)return
-  if(!students.length){emp(el,'No students found.');return}
-  const inp='width:100%;font-family:var(--font);font-size:13px;padding:9px 12px;border:1.5px solid var(--line);border-radius:8px;outline:none;color:var(--ink);background:var(--lav-50);box-sizing:border-box;min-height:70px;resize:vertical'
-  el.innerHTML=students.map(s=>{
-    const sid=s.students?.student_id||''
-    const existing=s.obs?.observation||''
-    return '<div class="card" style="margin-bottom:10px;padding:14px"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">'
-      +'<div><span style="font-weight:700;font-size:13.5px">'+esc(s.students?.full_name||'?')+'</span><span style="font-size:11.5px;color:var(--ink-soft);margin-left:8px">Roll '+esc(String(s.roll_no||'—'))+' · '+esc(s.students?.father_name||'')+'</span></div>'
-      +'<span id="mtobs_st_'+s.enrollment_id+'" style="font-size:10px;font-weight:700;padding:2px 8px;border-radius:999px;'+(existing?'background:#DCFCE7;color:#16A34A':'background:#F3F4F6;color:var(--ink-faint)')+'">'+( existing?'Saved':'Pending')+'</span>'
-      +'</div>'
-      +'<textarea id="mtobs_ta_'+s.enrollment_id+'" data-sid="'+esc(sid)+'" placeholder="'+(_mtObsActive?'Write observation…':'Observations closed by admin')+'" style="'+inp+(_mtObsActive?'':';background:#F3F4F6;color:var(--ink-faint)')+'" '+(_mtObsActive?'onblur="mtObsSaveSingle(this,\''+esc(sid)+'\',\''+s.enrollment_id+'\')" oninput="_mtObsUpdateProgress()"':'disabled')+'>'+esc(existing)+'</textarea>'
-      +'</div>'
-  }).join('')
-  _mtObsUpdateProgress()
+  if(!_mtObsRaw.length){emp(el,'No students found.');return}
+  const s=_mtObsRaw[_mtObsIdx],total=_mtObsRaw.length,sid=s.students?.student_id||''
+  const photo=s.students?.photo_url
+  const initials=(s.students?.full_name||'?').split(' ').map(w=>w[0]).join('').substring(0,2).toUpperCase()
+  const existing=s.obs?.observation||''
+  const saved=!!existing
+  let h='<div style="max-width:600px;margin:0 auto">'
+  h+='<div style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:14px;justify-content:center">'
+  _mtObsRaw.forEach((r,i)=>{
+    const done=!!r.obs?.observation
+    const active=i===_mtObsIdx
+    h+='<button onclick="_mtObsIdx='+i+';mtObsRenderPage()" style="width:30px;height:28px;border-radius:6px;border:1.5px solid '+(active?'#4F46E5':done?'#16A34A':'var(--line)')+';background:'+(active?'#4F46E5':done?'#DCFCE7':'#fff')+';color:'+(active?'#fff':done?'#16A34A':'var(--ink-soft)')+';font-size:11px;font-weight:700;cursor:pointer;transition:all .15s">'+esc(String(r.roll_no||i+1))+'</button>'
+  })
+  h+='</div>'
+  h+='<div class="card" style="padding:0;overflow:hidden">'
+  h+='<div style="background:linear-gradient(135deg,#4F46E5,#6366F1);padding:20px 24px;display:flex;align-items:center;gap:16px">'
+  if(photo){
+    h+='<img src="'+esc(photo)+'" loading="lazy" decoding="async" style="width:80px;height:80px;border-radius:14px;object-fit:cover;border:3px solid rgba(255,255,255,.3)" onerror="this.style.display=\'none\';this.nextElementSibling.style.display=\'flex\'">'
+    h+='<div style="width:80px;height:80px;border-radius:14px;background:rgba(255,255,255,.2);display:none;align-items:center;justify-content:center;color:#fff;font-weight:900;font-size:28px;border:3px solid rgba(255,255,255,.3)">'+initials+'</div>'
+  } else {
+    h+='<div style="width:80px;height:80px;border-radius:14px;background:rgba(255,255,255,.2);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:900;font-size:28px;border:3px solid rgba(255,255,255,.3)">'+initials+'</div>'
+  }
+  h+='<div style="flex:1">'
+  h+='<div style="font-size:20px;font-weight:900;color:#fff">'+esc(s.students?.full_name||'?')+'</div>'
+  h+='<div style="font-size:13px;color:rgba(255,255,255,.75);margin-top:3px">Roll No. '+esc(String(s.roll_no||'—'))+' &middot; s/o '+esc(s.students?.father_name||'—')+'</div>'
+  h+='<div style="margin-top:6px"><span style="font-size:10px;font-weight:700;padding:2px 10px;border-radius:99px;background:'+(saved?'rgba(34,197,94,.2)':'rgba(255,255,255,.2)')+';color:'+(saved?'#86EFAC':'rgba(255,255,255,.7)')+'">'+( saved?'Saved':'Pending')+'</span></div>'
+  h+='</div></div>'
+  h+='<div style="padding:20px 24px">'
+  h+='<div style="display:flex;align-items:center;gap:6px;margin-bottom:10px">'
+  h+='<span style="font-size:11px;color:var(--ink-soft);font-weight:600">Voice Language:</span>'
+  h+='<button id="mtObsLangEn" onclick="mtObsSetLang(\'en-IN\')" style="font-size:11px;padding:2px 10px;border-radius:99px;border:1.5px solid var(--line);cursor:pointer;font-weight:700;background:'+(_mtObsVoiceLang==='en-IN'?'#4F46E5':'#fff')+';color:'+(_mtObsVoiceLang==='en-IN'?'#fff':'var(--ink-soft)')+'">EN</button>'
+  h+='<button id="mtObsLangHi" onclick="mtObsSetLang(\'hi-IN\')" style="font-size:11px;padding:2px 10px;border-radius:99px;border:1.5px solid var(--line);cursor:pointer;font-weight:700;background:'+(_mtObsVoiceLang==='hi-IN'?'#4F46E5':'#fff')+';color:'+(_mtObsVoiceLang==='hi-IN'?'#fff':'var(--ink-soft)')+'">HI</button>'
+  h+='</div>'
+  h+='<textarea id="mtobs_textarea" placeholder="'+(_mtObsActive?'Write observation for '+esc(s.students?.full_name||'this student')+'…':'Observations closed by admin')+'" style="width:100%;font-family:var(--font);font-size:14px;padding:12px 14px;border:1.5px solid var(--line);border-radius:10px;outline:none;color:var(--ink);background:var(--lav-50);box-sizing:border-box;min-height:120px;resize:vertical'+(_mtObsActive?'':';background:#F3F4F6;color:var(--ink-faint)')+'" '+(_mtObsActive?'':'disabled')+'>'+esc(existing)+'</textarea>'
+  h+='<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">'
+  if(_mtObsActive){
+    h+='<button id="mtObsVoiceBtn" onclick="mtObsStartVoice()" style="display:inline-flex;align-items:center;gap:5px;padding:7px 14px;border:1.5px solid var(--line);border-radius:8px;background:#fff;cursor:pointer;font-size:12px;font-weight:600;color:var(--ink)"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z"/><path d="M19 10v2a7 7 0 01-14 0v-2"/></svg>Voice</button>'
+    h+='<button id="mtObsAiBtn" onclick="mtObsAiCleanup()" style="display:inline-flex;align-items:center;gap:5px;padding:7px 14px;border:1.5px solid var(--line);border-radius:8px;background:#fff;cursor:pointer;font-size:12px;font-weight:600;color:var(--ink)"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l1.09 3.26L16 6l-2.91.74L12 10l-1.09-3.26L8 6l2.91-.74L12 2z"/><path d="M5 15l.54 1.63L7 17.17l-1.46.37L5 19.17l-.54-1.63L3 17.17l1.46-.37L5 15z"/><path d="M19 11l.54 1.63L21 13.17l-1.46.37L19 15.17l-.54-1.63L17 13.17l1.46-.37L19 11z"/></svg>AI Cleanup</button>'
+    h+='<button onclick="mtObsSaveCurrent()" style="display:inline-flex;align-items:center;gap:5px;padding:7px 16px;border:none;border-radius:8px;background:#4F46E5;cursor:pointer;font-size:12px;font-weight:700;color:#fff"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/></svg>Save</button>'
+  }
+  h+='</div></div>'
+  h+='<div style="border-top:1.5px solid var(--line);padding:14px 24px;display:flex;justify-content:space-between;align-items:center">'
+  h+='<button onclick="mtObsNav(-1)" style="padding:8px 18px;border:1.5px solid var(--line);border-radius:8px;background:#fff;cursor:pointer;font-size:13px;font-weight:600;color:var(--ink);opacity:'+(_mtObsIdx<=0?'.35':'1')+'" '+(_mtObsIdx<=0?'disabled':'')+'>&#8592; Previous</button>'
+  h+='<span style="font-size:13px;font-weight:700;color:var(--ink-soft)">'+(_mtObsIdx+1)+' / '+total+'</span>'
+  h+='<button onclick="mtObsNav(1)" style="padding:8px 18px;border:1.5px solid var(--line);border-radius:8px;background:#fff;cursor:pointer;font-size:13px;font-weight:600;color:var(--ink);opacity:'+(_mtObsIdx>=total-1?'.35':'1')+'" '+(_mtObsIdx>=total-1?'disabled':'')+'>Next &#8594;</button>'
+  h+='</div>'
+  h+='</div></div>'
+  el.innerHTML=h
 }
-async function mtObsSaveSingle(ta,studentId,eid){
+function mtObsNav(dir){
+  mtObsAutoSave()
+  _mtObsIdx=Math.max(0,Math.min(_mtObsRaw.length-1,_mtObsIdx+dir))
+  mtObsRenderPage()
+}
+function mtObsAutoSave(){
+  const ta=$('mtobs_textarea')
+  if(!ta||!_mtObsActive)return
+  const text=ta.value.trim(),s=_mtObsRaw[_mtObsIdx]
+  if(!s||!s.students?.student_id)return
+  if(text&&text!==(s.obs?.observation||'')){
+    const tid=MY_CLASS.teacher_id||window.TEACHER_ID
+    s.obs={observation:text}
+    sb.from('student_observations').upsert({
+      student_id:s.students.student_id,teacher_id:tid,session_id:SESS.session_id,
+      class_id:MY_CLASS.class_id,section_id:MY_CLASS.section_id,observation:text,updated_at:new Date().toISOString()
+    },{onConflict:'student_id,teacher_id,session_id'})
+    _mtObsUpdateProgress()
+  }
+}
+async function mtObsSaveCurrent(){
   if(!_mtObsActive){toast('Observations are closed by admin','error');return}
-  const text=ta.value.trim()
-  if(!text||!studentId)return
+  const ta=$('mtobs_textarea');if(!ta)return
+  const text=ta.value.trim(),s=_mtObsRaw[_mtObsIdx]
+  if(!text){toast('Write something first','warn');return}
+  if(!s?.students?.student_id)return
   const tid=MY_CLASS.teacher_id||window.TEACHER_ID
   const{error}=await sb.from('student_observations').upsert({
-    student_id:studentId,teacher_id:tid,session_id:SESS.session_id,
+    student_id:s.students.student_id,teacher_id:tid,session_id:SESS.session_id,
     class_id:MY_CLASS.class_id,section_id:MY_CLASS.section_id,observation:text,updated_at:new Date().toISOString()
   },{onConflict:'student_id,teacher_id,session_id'})
-  const badge=$('mtobs_st_'+eid)
-  if(!error&&badge){badge.textContent='Saved';badge.style.background='#DCFCE7';badge.style.color='#16A34A'}
-  const s=_mtObsRaw.find(r=>r.enrollment_id===eid);if(s)s.obs={observation:text}
-}
-async function mtObsSaveAll(){
-  if(!_mtObsActive){toast('Observations are closed by admin','error');return}
-  const rows=[]
-  const tid=MY_CLASS.teacher_id||window.TEACHER_ID
-  _mtObsRaw.forEach(s=>{
-    const ta=document.getElementById('mtobs_ta_'+s.enrollment_id)
-    const text=ta?.value?.trim()
-    if(text&&s.students?.student_id){
-      rows.push({student_id:s.students.student_id,teacher_id:tid,session_id:SESS.session_id,class_id:MY_CLASS.class_id,section_id:MY_CLASS.section_id,observation:text,updated_at:new Date().toISOString()})
-    }
-  })
-  if(!rows.length){toast('No observations to save','error');return}
-  const{error}=await sb.from('student_observations').upsert(rows,{onConflict:'student_id,teacher_id,session_id'})
   if(error){toast('Failed: '+error.message,'error')} else {
-    toast(rows.length+' observations saved','success')
-    rows.forEach(r=>{
-      const s=_mtObsRaw.find(x=>x.students?.student_id===r.student_id)
-      if(s){s.obs={observation:r.observation};const b=$('mtobs_st_'+s.enrollment_id);if(b){b.textContent='Saved';b.style.background='#DCFCE7';b.style.color='#16A34A'}}
-    })
+    s.obs={observation:text}
+    toast('Saved','success')
+    _mtObsUpdateProgress()
+    mtObsRenderPage()
   }
-  _mtObsUpdateProgress()
+}
+function mtObsSetLang(lang){
+  _mtObsVoiceLang=lang
+  if(_mtObsVoiceRec){_mtObsVoiceRec.stop();setTimeout(()=>mtObsStartVoice(),300)}
+  const en=$('mtObsLangEn'),hi=$('mtObsLangHi')
+  if(en){en.style.background=lang==='en-IN'?'#4F46E5':'#fff';en.style.color=lang==='en-IN'?'#fff':'var(--ink-soft)'}
+  if(hi){hi.style.background=lang==='hi-IN'?'#4F46E5':'#fff';hi.style.color=lang==='hi-IN'?'#fff':'var(--ink-soft)'}
+}
+async function mtObsStartVoice(){
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition
+  if(!SR){toast('Voice input not supported on this browser','error');return}
+  const btn=$('mtObsVoiceBtn')
+  if(_mtObsVoiceRec){_mtObsVoiceRec.stop();return}
+  try{const stream=await navigator.mediaDevices.getUserMedia({audio:true});stream.getTracks().forEach(t=>t.stop())}catch(e){toast('Microphone permission denied','error');return}
+  _mtObsVoiceRec=new SR()
+  _mtObsVoiceRec.lang=_mtObsVoiceLang
+  _mtObsVoiceRec.continuous=false
+  _mtObsVoiceRec.interimResults=true
+  if(btn){btn.innerHTML='<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#E5556B" stroke-width="2"><circle cx="12" cy="12" r="8"/><rect x="9" y="9" width="6" height="6" rx="1"/></svg>Listening...';btn.style.borderColor='var(--danger)';btn.style.color='var(--danger)'}
+  _mtObsVoiceRec.onresult=function(e){
+    const result=e.results[0],text=result[0].transcript,ta=$('mtobs_textarea')
+    if(!ta)return
+    const prev=ta.value.replace(/\s*\[.*?\]$/,'').trim()
+    if(result.isFinal){ta.value=(prev?(prev+' '):'')+text.trim()}else{ta.value=prev+(prev?' ':'')+' ['+text+']'}
+  }
+  _mtObsVoiceRec.onerror=function(e){if(e.error!=='no-speech')toast('Voice error: '+e.error,'error');mtObsStopVoice()}
+  _mtObsVoiceRec.onend=function(){mtObsStopVoice()}
+  try{_mtObsVoiceRec.start()}catch(e){toast('Could not start voice','error');_mtObsVoiceRec=null}
+}
+function mtObsStopVoice(){
+  if(_mtObsVoiceRec){try{_mtObsVoiceRec.stop()}catch(_){}_mtObsVoiceRec=null}
+  const btn=$('mtObsVoiceBtn')
+  if(btn){btn.innerHTML='<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z"/><path d="M19 10v2a7 7 0 01-14 0v-2"/></svg>Voice';btn.style.borderColor='';btn.style.color=''}
+  const ta=$('mtobs_textarea')
+  if(ta)ta.value=ta.value.replace(/\s*\[.*?\]$/,'').trim()
+}
+async function mtObsAiCleanup(){
+  const ta=$('mtobs_textarea');if(!ta||!ta.value.trim()){toast('Nothing to clean up','warn');return}
+  const btn=$('mtObsAiBtn');if(btn){btn.disabled=true;btn.textContent='Cleaning up...'}
+  try{
+    const sess=await sb.auth.getSession(),token=sess?.data?.session?.access_token
+    if(!token){toast('Not signed in','error');return}
+    const res=await fetch(SUPABASE_URL.replace(/\/$/,'')+'/functions/v1/super-action',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},body:JSON.stringify({mode:'cleanup_note',text:ta.value.trim()})})
+    const data=await res.json()
+    if(!res.ok){toast(data.error||'Cleanup failed','error');return}
+    if(data.cleaned)ta.value=data.cleaned
+    toast('Note cleaned up','success')
+  }catch(e){toast(e.message==='Failed to fetch'?'AI function not deployed yet':'AI error: '+e.message,'error')}
+  finally{if(btn){btn.disabled=false;btn.innerHTML='<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2l1.09 3.26L16 6l-2.91.74L12 10l-1.09-3.26L8 6l2.91-.74L12 2z"/><path d="M5 15l.54 1.63L7 17.17l-1.46.37L5 19.17l-.54-1.63L3 17.17l1.46-.37L5 15z"/><path d="M19 11l.54 1.63L21 13.17l-1.46.37L19 15.17l-.54-1.63L17 13.17l1.46-.37L19 11z"/></svg>AI Cleanup'}}
 }
 
 function switchMtObsTab(tab,btn){
