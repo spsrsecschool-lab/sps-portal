@@ -20131,11 +20131,12 @@ async function toggleObsProcess(activate){
   toast(activate?'Observations started':'Observations stopped','success')
   await loadObsToggleBanner();loadObsProgress()
 }
-let _obsViewLevel='classes',_obsClassMaps=null,_obsAllObs=null
+let _obsViewLevel='classes',_obsClassMaps=null,_obsAllObs=null,_obsSections={}
 async function loadObsClassGrid(){
   const el=$('obsStudentBody');if(!el)return;ldg(el)
   _obsViewLevel='classes'
   if(!SESS){emp(el,'No active session');return}
+  try{
   const[enrRes,mapRes,obsRes,secRes]=await Promise.all([
     sb.from('student_enrollments').select('enrollment_id,class_id,section_id,students(student_id)').eq('session_id',SESS.session_id).eq('status','active').eq('relieved',false),
     sb.from('teacher_subject_class_map').select('teacher_id,class_id,section_id,subject_id,subjects(name),teachers(full_name)').eq('session_id',SESS.session_id),
@@ -20143,7 +20144,7 @@ async function loadObsClassGrid(){
     sb.from('class_sections').select('section_id,name').eq('session_id',SESS.session_id).eq('is_active',true)
   ])
   const enr=enrRes.data||[];_obsClassMaps=mapRes.data||[];_obsAllObs=obsRes.data||[]
-  const sections=secRes.data||[]
+  ;(secRes.data||[]).forEach(s=>{_obsSections[s.section_id]=s})
   const groups={}
   enr.forEach(e=>{
     const k=e.class_id+'|'+e.section_id
@@ -20151,19 +20152,19 @@ async function loadObsClassGrid(){
     groups[k].students.push(e.students?.student_id)
   })
   const classInfo=(ALL_CLASSES||[]).reduce((m,c)=>{m[c.class_id]=c;return m},{})
-  const secInfo=sections.reduce((m,s)=>{m[s.section_id]=s;return m},{})
   const sorted=Object.values(groups).sort((a,b)=>{
-    const ca=classInfo[a.class_id]?.display_order||0,cb=classInfo[b.class_id]?.display_order||0
-    return ca-cb||(secInfo[a.section_id]?.name||'').localeCompare(secInfo[b.section_id]?.name||'')
+    const ca=classInfo[a.class_id]?.sort_order||0,cb=classInfo[b.class_id]?.sort_order||0
+    if(ca!==cb)return ca-cb
+    return(_obsSections[a.section_id]?.name||'').localeCompare(_obsSections[b.section_id]?.name||'')
   })
-  const colors=['#6366F1','#8B5CF6','#EC4899','#F43F5E','#F97316','#EAB308','#22C55E','#14B8A6','#06B6D4','#3B82F6','#A855F7','#D946EF']
+  const palette=['#7C8FA8','#8B7DA8','#7DA89B','#A8907C','#8C9BAB','#9A8BA8','#7DA897','#A89B7C','#8BA1AB','#A87D96','#7DA2A8','#A8887D']
   el.innerHTML='<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:14px">'+sorted.map((g,i)=>{
-    const cn=classInfo[g.class_id]?.name||'?',sn=secInfo[g.section_id]?.name||''
+    const cn=classInfo[g.class_id]?.name||'?',sn=_obsSections[g.section_id]?.name||''
     const teachers=[...new Set((_obsClassMaps||[]).filter(m=>m.class_id===g.class_id&&m.section_id===g.section_id).map(m=>m.teacher_id))]
     const totalExpected=g.students.length*teachers.length
     const filled=(_obsAllObs||[]).filter(o=>o.class_id===g.class_id&&o.section_id===g.section_id).length
     const pct=totalExpected?Math.round(filled/totalExpected*100):0
-    const col=colors[i%colors.length]
+    const col=palette[i%palette.length]
     return '<div onclick="openObsClassFolder(\''+g.class_id+'\',\''+g.section_id+'\')" style="cursor:pointer;background:#fff;border:1.5px solid var(--line);border-radius:14px;padding:0;overflow:hidden;transition:transform .15s,box-shadow .15s" onmouseenter="this.style.transform=\'translateY(-3px)\';this.style.boxShadow=\'0 8px 25px rgba(0,0,0,.1)\'" onmouseleave="this.style.transform=\'none\';this.style.boxShadow=\'none\'">'
       +'<div style="background:'+col+';padding:20px 16px 16px;position:relative">'
       +'<svg viewBox="0 0 24 24" style="width:36px;height:36px;fill:rgba(255,255,255,.25);stroke:none"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>'
@@ -20175,13 +20176,16 @@ async function loadObsClassGrid(){
       +'<div style="text-align:right;font-size:10.5px;font-weight:700;color:'+(pct>=100?'#16A34A':pct>0?'#D97706':'var(--ink-faint)')+';margin-top:4px">'+pct+'% done</div>'
       +'</div></div>'
   }).join('')+'</div>'
+  }catch(e){console.error('loadObsClassGrid error:',e);emp(el,'Error loading classes: '+e.message)}
 }
 async function openObsClassFolder(classId,sectionId){
   const el=$('obsStudentBody');if(!el)return;ldg(el)
   _obsViewLevel='students'
+  try{
   const cn=(ALL_CLASSES||[]).find(c=>c.class_id===classId)?.name||'?'
-  const sn=(ALL_SECTIONS||[]).find(s=>s.section_id===sectionId)?.name||''
-  const{data:students}=await sb.from('student_enrollments').select('enrollment_id,roll_no,students(student_id,full_name,father_name,photo_url)').eq('session_id',SESS.session_id).eq('class_id',classId).eq('section_id',sectionId).eq('status','active').eq('relieved',false).order('roll_no')
+  const sn=_obsSections[sectionId]?.name||''
+  const{data:students,error:stuErr}=await sb.from('student_enrollments').select('enrollment_id,roll_no,students(student_id,full_name,father_name,photo_url)').eq('session_id',SESS.session_id).eq('class_id',classId).eq('section_id',sectionId).eq('status','active').eq('relieved',false).order('roll_no')
+  if(stuErr){emp(el,'Error: '+stuErr.message);return}
   if(!students?.length){emp(el,'No students found.');return}
   const sids=students.map(s=>s.students?.student_id).filter(Boolean)
   const[obsRes,mapRes]=await Promise.all([
@@ -20190,7 +20194,7 @@ async function openObsClassFolder(classId,sectionId){
   ])
   const obs=obsRes.data||[],totalTeachers=[...new Set((mapRes.data||[]).map(m=>m.teacher_id))].length
   let h='<div style="margin-bottom:14px;display:flex;align-items:center;gap:10px">'
-    +'<button class="btn btn-ghost btn-sm" onclick="loadObsClassGrid()" style="font-size:13px">← All Classes</button>'
+    +'<button class="btn btn-ghost btn-sm" onclick="loadObsClassGrid()" style="font-size:13px">&larr; All Classes</button>'
     +'<span style="font-size:16px;font-weight:800">'+esc(cn)+(sn?'-'+esc(sn):'')+'</span>'
     +'<span style="font-size:12px;color:var(--ink-soft)">'+students.length+' students</span></div>'
   h+='<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px">'
@@ -20201,11 +20205,11 @@ async function openObsClassFolder(classId,sectionId){
     const statusCol=pct>=100?'#16A34A':pct>0?'#D97706':'#9CA3AF'
     const photo=s.students?.photo_url
     const initials=(s.students?.full_name||'?').split(' ').map(w=>w[0]).join('').substring(0,2).toUpperCase()
-    h+='<div onclick="openObsStudentFile(\''+esc(sid)+'\',\''+classId+'\',\''+sectionId+'\')" style="cursor:pointer;background:#fff;border:1.5px solid var(--line);border-radius:12px;padding:16px;transition:transform .15s,box-shadow .15s;display:flex;align-items:center;gap:12px" onmouseenter="this.style.transform=\'translateY(-2px)\';this.style.boxShadow=\'0 6px 20px rgba(0,0,0,.08)\'" onmouseleave="this.style.transform=\'none\';this.style.boxShadow=\'none\'">'
+    h+='<div onclick="openObsStudentFile(\''+sid+'\',\''+classId+'\',\''+sectionId+'\')" style="cursor:pointer;background:#fff;border:1.5px solid var(--line);border-radius:12px;padding:16px;transition:transform .15s,box-shadow .15s;display:flex;align-items:center;gap:12px" onmouseenter="this.style.transform=\'translateY(-2px)\';this.style.boxShadow=\'0 6px 20px rgba(0,0,0,.08)\'" onmouseleave="this.style.transform=\'none\';this.style.boxShadow=\'none\'">'
     if(photo){
       h+='<img src="'+esc(photo)+'" style="width:42px;height:42px;border-radius:10px;object-fit:cover;flex-shrink:0">'
     } else {
-      h+='<div style="width:42px;height:42px;border-radius:10px;background:linear-gradient(135deg,#6366F1,#8B5CF6);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:14px;flex-shrink:0">'+initials+'</div>'
+      h+='<div style="width:42px;height:42px;border-radius:10px;background:linear-gradient(135deg,#8B9DC3,#A8B5CC);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:14px;flex-shrink:0">'+initials+'</div>'
     }
     h+='<div style="flex:1;min-width:0">'
       +'<div style="font-weight:700;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+esc(s.students?.full_name||'?')+'</div>'
@@ -20216,12 +20220,14 @@ async function openObsClassFolder(classId,sectionId){
   })
   h+='</div>'
   el.innerHTML=h
+  }catch(e){console.error('openObsClassFolder error:',e);emp(el,'Error: '+e.message)}
 }
 async function openObsStudentFile(studentId,classId,sectionId){
   const el=$('obsStudentBody');if(!el)return;ldg(el)
   _obsViewLevel='file'
+  try{
   const cn=(ALL_CLASSES||[]).find(c=>c.class_id===classId)?.name||'?'
-  const sn=(ALL_SECTIONS||[]).find(s=>s.section_id===sectionId)?.name||''
+  const sn=_obsSections[sectionId]?.name||''
   const[stuRes,obsRes,mapRes]=await Promise.all([
     sb.from('students').select('student_id,full_name,father_name,photo_url').eq('student_id',studentId).single(),
     sb.from('student_observations').select('*').eq('session_id',SESS.session_id).eq('student_id',studentId),
@@ -20237,9 +20243,9 @@ async function openObsStudentFile(studentId,classId,sectionId){
   const photo=stu?.photo_url
   const initials=(stu?.full_name||'?').split(' ').map(w=>w[0]).join('').substring(0,2).toUpperCase()
   let h='<div style="margin-bottom:14px;display:flex;align-items:center;gap:10px">'
-    +'<button class="btn btn-ghost btn-sm" onclick="openObsClassFolder(\''+classId+'\',\''+sectionId+'\')" style="font-size:13px">← '+esc(cn)+(sn?'-'+esc(sn):'')+'</button></div>'
+    +'<button class="btn btn-ghost btn-sm" onclick="openObsClassFolder(\''+classId+'\',\''+sectionId+'\')" style="font-size:13px">&larr; '+esc(cn)+(sn?'-'+esc(sn):'')+'</button></div>'
   h+='<div style="background:#fff;border:1.5px solid var(--line);border-radius:16px;overflow:hidden;max-width:700px">'
-  h+='<div style="background:linear-gradient(135deg,#6366F1,#8B5CF6);padding:24px 28px;display:flex;align-items:center;gap:16px">'
+  h+='<div style="background:linear-gradient(135deg,#6B7DA0,#8B9DC3);padding:24px 28px;display:flex;align-items:center;gap:16px">'
   if(photo){
     h+='<img src="'+esc(photo)+'" style="width:60px;height:60px;border-radius:14px;object-fit:cover;border:3px solid rgba(255,255,255,.3)">'
   } else {
@@ -20253,7 +20259,7 @@ async function openObsStudentFile(studentId,classId,sectionId){
   } else {
     teacherObs.forEach(t=>{
       const hasSub=t.subjects.length>0
-      h+='<div style="margin-bottom:16px;border-left:3px solid '+(t.observation?'#6366F1':'#D1D5DB')+';padding-left:16px">'
+      h+='<div style="margin-bottom:16px;border-left:3px solid '+(t.observation?'#7C8FA8':'#D1D5DB')+';padding-left:16px">'
         +'<div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:4px">'
         +'<div><span style="font-weight:800;font-size:13.5px;color:var(--ink)">'+esc(t.subjects.join(' · '))+'</span></div>'
         +(t.observation?'<span style="font-size:10px;font-weight:700;padding:2px 8px;border-radius:999px;background:#DCFCE7;color:#16A34A">Done</span>':'<span style="font-size:10px;font-weight:700;padding:2px 8px;border-radius:999px;background:#FEF3C7;color:#92400E">Pending</span>')
@@ -20269,6 +20275,7 @@ async function openObsStudentFile(studentId,classId,sectionId){
   }
   h+='</div></div>'
   el.innerHTML=h
+  }catch(e){console.error('openObsStudentFile error:',e);emp(el,'Error: '+e.message)}
 }
 
 let _obsProgressRaw=[]
