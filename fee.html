@@ -584,6 +584,7 @@
       </select>
       <select id="revMonthFilter" onchange="renderRevenue()" style="max-width:160px;display:none">
         <option value="0">Current Month</option>
+        <option value="MarPre">March (Pre-Session)</option>
         <option value="Apr">April</option><option value="May">May</option><option value="Jun">June</option>
         <option value="Jul">July</option><option value="Aug">August</option><option value="Sep">September</option>
         <option value="Oct">October</option><option value="Nov">November</option><option value="Dec">December</option>
@@ -4324,9 +4325,9 @@ async function renderRevenue(){
   })
 
   // Actual cash received per calendar month (from payment bundles date)
-  // Only count payments within this session's year: Apr sessYear to Mar sessYear+1
+  // Count payments: Mar(pre) sessYear + Apr-Dec sessYear + Jan-Mar sessYear+1
   const calMonthCollected={}
-  const calMonthLabels=['Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec','Jan','Feb','Mar']
+  const calMonthLabels=['Mar (pre)','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec','Jan','Feb','Mar']
   calMonthLabels.forEach(m=>{calMonthCollected[m]=0})
   const sessStartYear=viewSession?parseInt(viewSession):new Date().getFullYear()
   const bundlesSeen=new Set()
@@ -4340,6 +4341,8 @@ async function renderRevenue(){
     const d=new Date(dt)
     const mo=d.getMonth()
     const yr=d.getFullYear()
+    // Mar of sessStartYear = pre-session collections
+    if(mo===2&&yr===sessStartYear){calMonthCollected['Mar (pre)']+=(+b.amount||0);return}
     // Apr-Dec must be sessStartYear, Jan-Mar must be sessStartYear+1
     if(mo>=3&&yr!==sessStartYear)return
     if(mo<=2&&yr!==sessStartYear+1)return
@@ -4462,6 +4465,12 @@ function renderRevMonthly(monthData,annExp,annCol,prevExp,prevCol,grandExp,grand
   const calMonthNums=[3,4,5,6,7,8,9,10,11,0,1,2]
   const sYear=viewSession?parseInt(viewSession):now.getFullYear()
   const totalStu=stuFiltered?stuFiltered.length:0
+  // Pre-session March cash row
+  const preMarCash=calMonthCollected['Mar (pre)']||0
+  if(preMarCash>0){
+    totalCash+=preMarCash
+    html+='<tr style="background:rgba(59,130,246,.06);font-style:italic"><td style="font-weight:600;color:var(--muted)">Mar <span style="font-size:10px">(pre-session cash)</span></td><td style="text-align:right;color:var(--muted)">—</td><td style="text-align:right;color:#3B82F6;font-weight:600">'+preMarCash.toLocaleString('en-IN')+'</td><td style="text-align:right;color:var(--muted)">—</td><td></td><td></td><td></td></tr>'
+  }
   // Prev session March row (before April)
   if(prevMarch&&prevMarch.expected>0){
     const pmE=prevMarch.expected,pmC=prevMarch.collected,pmO=pmE-pmC,pmR=pmE?Math.round(pmC/pmE*100):0
@@ -4628,8 +4637,10 @@ function renderRevCashflow(stuFiltered,payFiltered,calMonthCollected,grandExpect
   // Per-month tuition expected (same as Month-wise view)
   const monthlyTuitionExpected=monthData[MONTHS[0]]?.expected||0
 
-  // Avg monthly actual collection (past months only)
+  // Avg monthly actual collection (past months only, including pre-session March)
   let pastMonths=0,pastTotal=0
+  const preMarCf=calMonthCollected['Mar (pre)']||0
+  if(preMarCf>0){pastMonths++;pastTotal+=preMarCf}
   calLabels.forEach((m,i)=>{
     if(i<=currentIdx){pastMonths++;pastTotal+=(calMonthCollected[m]||0)}
   })
@@ -4639,6 +4650,11 @@ function renderRevCashflow(stuFiltered,payFiltered,calMonthCollected,grandExpect
   // Build table
   let cumActual=0,cumIdeal=0,cumProjected=0
   let html='<table><thead><tr><th>Month</th><th style="text-align:right" title="Total monthly tuition the school should receive from all active students for this month.\nSame as the Expected column in Month-wise view.">Expected (₹)</th><th style="text-align:right" title="All money that actually came into the school during this calendar month.\nIncludes: tuition (for any month), annual charges, previous balance — everything parents paid.">Actual Cash In (₹)</th><th style="text-align:right" title="Estimated cash for future months.\nBased on the average monthly cash received so far this session.\nShown only for months that haven\'t happened yet.">Projected (₹)</th><th style="text-align:right" title="How much more or less came in compared to what was expected.\n= Actual Cash In minus Expected.\nGreen (+) = more than expected, Red (−) = less than expected.">Variance (₹)</th><th style="text-align:right" title="Running total of all cash received from April up to this month.\nFor future months, uses projected amounts instead.">Cumulative Actual (₹)</th><th style="text-align:right" title="Running total of expected tuition from April up to this month.">Cumulative Expected (₹)</th><th title="Actual = this month has passed, showing real numbers.\nProjected = this month hasn\'t come yet, showing estimates.">Status</th></tr></thead><tbody>'
+  const preMarCash2=calMonthCollected['Mar (pre)']||0
+  if(preMarCash2>0){
+    cumActual+=preMarCash2;cumProjected+=preMarCash2
+    html+='<tr style="background:rgba(59,130,246,.06);font-style:italic"><td style="font-weight:600;color:var(--muted)">Mar (pre-session)</td><td style="text-align:right;color:var(--muted)">—</td><td style="text-align:right">'+preMarCash2.toLocaleString('en-IN')+'</td><td style="text-align:right;color:var(--muted)">—</td><td style="text-align:right;color:var(--muted)">—</td><td style="text-align:right">'+cumActual.toLocaleString('en-IN')+'</td><td style="text-align:right;color:var(--muted)">—</td><td><span style="background:#3B82F6;color:#fff;padding:2px 8px;border-radius:999px;font-size:10px;font-weight:700">Actual</span></td></tr>'
+  }
 
   calLabels.forEach((m,i)=>{
     const isPast=i<=currentIdx
@@ -4713,6 +4729,9 @@ function renderRevDaily(payFiltered,stuFiltered){
   if(sel==='0'){
     targetMonth=now.getMonth()
     targetYear=now.getFullYear()
+  }else if(sel==='MarPre'){
+    targetMonth=2
+    targetYear=viewSession?parseInt(viewSession):now.getFullYear()
   }else{
     targetMonth=calMonthNum[sel]
     const sessYear=viewSession?parseInt(viewSession):now.getFullYear()
