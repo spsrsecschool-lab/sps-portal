@@ -7980,7 +7980,7 @@ function fcComputeStats(){
   const{fees,enrollments,payments}=_fcData
   const paidMap={},naMap={},waivedMap={}
   payments.forEach(p=>{const k=p.exam_fee_id+'_'+p.enrollment_id;if(p.not_appearing)naMap[k]=true;else if(p.is_waived)waivedMap[k]=p;else if(p.is_paid)paidMap[k]=p})
-  let totalDue=0,totalCollected=0,totalPending=0,totalNA=0,totalWaived=0,totalWithFee=0
+  let totalDue=0,totalCollected=0,totalPending=0,totalNA=0,totalWaived=0,totalWaivedAmt=0,totalWithFee=0
   const secStat={}
   enrollments.forEach(e=>{
     const f=fcFeeForStudent(e.enrollment_id)
@@ -7997,16 +7997,16 @@ function fcComputeStats(){
     if(!secStat[key])secStat[key]={cls,sec,classId:e.class_id,secId:e.section_id,total:0,paid:0,pending:0,na:0,waived:0,amt,collectedAmt:0,pendingAmt:0}
     secStat[key].total++
     if(na){totalNA++;secStat[key].na++}
-    else if(wp){totalWaived++;secStat[key].waived++}
+    else if(wp){totalWaived++;secStat[key].waived++;totalDue+=amt;totalWaivedAmt+=amt}
     else{totalDue+=amt;if(paid){totalCollected+=amt;secStat[key].paid++;secStat[key].collectedAmt+=amt}else{totalPending+=amt;secStat[key].pending++;secStat[key].pendingAmt+=amt}}
   })
-  return{paidMap,naMap,waivedMap,totalDue,totalCollected,totalPending,totalNA,totalWaived,totalWithFee,secStat}
+  return{paidMap,naMap,waivedMap,totalDue,totalCollected,totalPending,totalNA,totalWaived,totalWaivedAmt,totalWithFee,secStat}
 }
 function renderFeeCollection(){
   if(!_fcData)return
   const{assessName}=_fcData
   const el=$(_fcTargetEl)
-  const{totalDue,totalCollected,totalPending,totalNA,totalWaived,totalWithFee}=fcComputeStats()
+  const{totalDue,totalCollected,totalPending,totalNA,totalWaived,totalWaivedAmt,totalWithFee}=fcComputeStats()
   const totalApplicable=totalWithFee-totalNA
   let h='<div class="page-head"><div><h2>Fee Collection — '+esc(assessName)+'</h2><p>Real-time exam fee collection across all classes</p></div></div>'
   h+='<div class="grid-3" style="margin-bottom:16px;grid-template-columns:repeat(4,1fr)">'
