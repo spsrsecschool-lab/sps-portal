@@ -1013,13 +1013,13 @@ async function loadAll(){
       if(efErr)throw efErr;
       const efIds=[...new Set((efRows||[]).map(f=>f.assessment_id).filter(Boolean))];
       const{data:acRows}=efIds.length?await sb.from('assessment_classes').select('assessment_id,class_id').in('assessment_id',efIds):{data:[]};
-      const{data:asmtRows}=efIds.length?await sb.from('assessments').select('assessment_id,name').in('assessment_id',efIds):{data:[]};
-      const asmtName={};(asmtRows||[]).forEach(a=>{asmtName[a.assessment_id]=a.name});
+      const{data:asmtRows}=efIds.length?await sb.from('assessments').select('assessment_id,name,created_at').in('assessment_id',efIds):{data:[]};
+      const asmtName={},asmtDate={};(asmtRows||[]).forEach(a=>{asmtName[a.assessment_id]=a.name;asmtDate[a.assessment_id]=a.created_at});
       const classesByAssess={};(acRows||[]).forEach(r=>{(classesByAssess[r.assessment_id]=classesByAssess[r.assessment_id]||[]).push(r.class_id)});
       examFees=(efRows||[]).map(f=>{
         let feeClassIds=[];
         try{const o=JSON.parse(f.class_group);feeClassIds=o.class_ids||[]}catch(e){}
-        return{...f,_assessmentName:asmtName[f.assessment_id]||'Assessment',_classIds:classesByAssess[f.assessment_id]||[],_feeClassIds:feeClassIds};
+        return{...f,_assessmentName:asmtName[f.assessment_id]||'Assessment',_assessmentDate:asmtDate[f.assessment_id]||null,_classIds:classesByAssess[f.assessment_id]||[],_feeClassIds:feeClassIds};
       });
 
       // Misc fees: unlocked ones for this session (already carry class_id/section_id).
@@ -1697,14 +1697,14 @@ async function refreshExtraFeePays(){
       const efIds=[...new Set(efRows.map(f=>f.assessment_id).filter(Boolean))];
       const[acRes,asmtRes]=await Promise.all([
         efIds.length?sb.from('assessment_classes').select('assessment_id,class_id').in('assessment_id',efIds):{data:[]},
-        efIds.length?sb.from('assessments').select('assessment_id,name').in('assessment_id',efIds):{data:[]}
+        efIds.length?sb.from('assessments').select('assessment_id,name,created_at').in('assessment_id',efIds):{data:[]}
       ]);
-      const asmtName={};(asmtRes.data||[]).forEach(a=>{asmtName[a.assessment_id]=a.name});
+      const asmtName={},asmtDate={};(asmtRes.data||[]).forEach(a=>{asmtName[a.assessment_id]=a.name;asmtDate[a.assessment_id]=a.created_at});
       const classesByAssess={};(acRes.data||[]).forEach(r=>{(classesByAssess[r.assessment_id]=classesByAssess[r.assessment_id]||[]).push(r.class_id)});
       examFees=efRows.map(f=>{
         let feeClassIds=[];
         try{const o=JSON.parse(f.class_group);feeClassIds=o.class_ids||[]}catch(e){}
-        return{...f,_assessmentName:asmtName[f.assessment_id]||'Assessment',_classIds:classesByAssess[f.assessment_id]||[],_feeClassIds:feeClassIds};
+        return{...f,_assessmentName:asmtName[f.assessment_id]||'Assessment',_assessmentDate:asmtDate[f.assessment_id]||null,_classIds:classesByAssess[f.assessment_id]||[],_feeClassIds:feeClassIds};
       });
     }
     // Re-fetch misc fees
@@ -1739,7 +1739,7 @@ function extraFeesFor(stu){
       if(matchingKeys.length)console.log('[fee-debug] keys with this enrollment:',matchingKeys);
     }
     return{kind:'exam', id:f.exam_fee_id, name:f._assessmentName+(labelFromGroupFP(f.class_group)&&labelFromGroupFP(f.class_group)!=='Fee'?' — '+labelFromGroupFP(f.class_group):''),
-    amount:+f.amount||0, pay};
+    amount:+f.amount||0, pay, assessmentDate:f._assessmentDate||null};
   });
   const misc=miscFees.filter(f=>f.class_id===stu.class_id && (!f.section_id||f.section_id===stu.section_id)).map(f=>({
     kind:'misc', id:f.misc_fee_id, name:f.name||'Misc Fee',
@@ -4164,7 +4164,10 @@ function renderRevenue(){
     extras.forEach(f=>{
       const amt=f.amount||0
       if(f.kind==='exam'){
-        if(!f.pay)return
+        if(!f.pay){
+          if(f.assessmentDate&&stu.admDate&&new Date(stu.admDate)<=new Date(f.assessmentDate)){totalExamExpected+=amt}
+          return
+        }
         if(f.pay.not_appearing)return
         totalExamExpected+=amt
         if(f.pay.is_waived){totalExamWaived+=(+f.pay.waived_amount||amt);totalExamCollected+=Math.max(0,amt-(+f.pay.waived_amount||amt))}
