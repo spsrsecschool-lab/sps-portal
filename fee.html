@@ -2283,11 +2283,17 @@ async function submitFamilyPayment(){
     btn.disabled=false; updateFamilyLock();
     return;
   }
+  // Ask payment mode (Cash / Online)
+  const payMode=await showConfirm('Payment Mode',
+    `How was this ₹${totalProcessed.toLocaleString('en-IN')} received?`,
+    [],'💵 Cash','📱 Online');
+  const collectionMode=payMode?'cash':'online';
+
   const _stopSpin=btnSpin($('submitPayBtn'));
-  await _commitBundle(bundleID,datetime,txnEntries,totalProcessed,remarks,strategy,shortfallOps,_stopSpin);
+  await _commitBundle(bundleID,datetime,txnEntries,totalProcessed,remarks,strategy,shortfallOps,_stopSpin,collectionMode);
 }
 
-async function _commitBundle(bundleID,datetime,txnEntries,totalProcessed,remarks,strategy,shortfallOps,_stopSpin){
+async function _commitBundle(bundleID,datetime,txnEntries,totalProcessed,remarks,strategy,shortfallOps,_stopSpin,collectionMode){
   const btn=$('submitPayBtn');
   try{
     if(!txnEntries.length){toast('Nothing to save','error');if(_stopSpin)_stopSpin();btn.disabled=false;updateFamilyLock();return}
@@ -2295,7 +2301,7 @@ async function _commitBundle(bundleID,datetime,txnEntries,totalProcessed,remarks
     const noteSuffix=txnEntries.map(e=>e._shortfallNote||'').filter(Boolean).join('');
 
     // 1. The bundle row
-    const {error:e1}=await sb.from('payments').insert({
+    const bundleRow={
       payment_id: bundleID,
       enrollment_id: null,
       session_id: viewSession,
@@ -2306,7 +2312,9 @@ async function _commitBundle(bundleID,datetime,txnEntries,totalProcessed,remarks
       recorded_by: ME,
       remarks: (remarks||'')+noteSuffix || null,
       allocation_strategy: strategy||null
-    });
+    };
+    if(collectionMode) bundleRow.collection_mode=collectionMode;
+    const {error:e1}=await sb.from('payments').insert(bundleRow);
     if(e1) throw e1;
 
     // 2. The allocation lines
@@ -4384,6 +4392,43 @@ async function renderRevenue(){
   // Add exam/misc cash to calMonthCollected
   calMonthLabels.forEach(m=>{calMonthCollected[m]+=(examCashByMonth[m]||0)+(miscCashByMonth[m]||0)})
 
+  // Inventory sales: load sold items + partial payments
+  let invTotalCollected=0
+  const invCashByMonth={}
+  calMonthLabels.forEach(m=>{invCashByMonth[m]=0})
+  try{
+    const [invR,ppR]=await Promise.all([
+      sb.from('inv_items').select('id,size,sold_at,payment_mode,inv_articles(selling_price,size_prices)').eq('status','sold'),
+      sb.from('inv_partial_payments').select('id,total_amount,paid_amount,payments')
+    ])
+    const invItems=(invR.data||[]).filter(i=>i.payment_mode!=='partial'&&i.payment_mode!=='exchange')
+    invItems.forEach(i=>{
+      const a=i.inv_articles||{}
+      let price=a.selling_price||0
+      if(i.size&&a.size_prices&&a.size_prices[i.size]!=null) price=a.size_prices[i.size]
+      invTotalCollected+=price
+      if(i.sold_at){
+        const d=new Date(i.sold_at),mo=d.getMonth(),yr=d.getFullYear()
+        if(mo===2&&yr===sessStartYear){invCashByMonth['Mar (pre)']+=price}
+        else if(mo>=3&&yr===sessStartYear){const mk={3:'Apr',4:'May',5:'Jun',6:'Jul',7:'Aug',8:'Sep',9:'Oct',10:'Nov',11:'Dec'}[mo];if(mk)invCashByMonth[mk]+=price}
+        else if(mo<=2&&yr===sessStartYear+1){const mk={0:'Jan',1:'Feb',2:'Mar'}[mo];if(mk)invCashByMonth[mk]+=price}
+      }
+    })
+    // Partial payment installments
+    ;(ppR.data||[]).forEach(pp=>{
+      (pp.payments||[]).forEach(p=>{
+        invTotalCollected+=(p.amount||0)
+        if(p.date){
+          const d=new Date(p.date),mo=d.getMonth(),yr=d.getFullYear()
+          if(mo===2&&yr===sessStartYear){invCashByMonth['Mar (pre)']+=(p.amount||0)}
+          else if(mo>=3&&yr===sessStartYear){const mk={3:'Apr',4:'May',5:'Jun',6:'Jul',7:'Aug',8:'Sep',9:'Oct',10:'Nov',11:'Dec'}[mo];if(mk)invCashByMonth[mk]+=(p.amount||0)}
+          else if(mo<=2&&yr===sessStartYear+1){const mk={0:'Jan',1:'Feb',2:'Mar'}[mo];if(mk)invCashByMonth[mk]+=(p.amount||0)}
+        }
+      })
+    })
+  }catch(e){console.warn('inv revenue load error',e)}
+  calMonthLabels.forEach(m=>{calMonthCollected[m]+=(invCashByMonth[m]||0)})
+
   // Grand totals
   let grandExpected=0,grandCollected=0
   MONTHS.forEach(m=>{grandExpected+=monthData[m].expected;grandCollected+=monthData[m].collected})
@@ -4421,7 +4466,7 @@ async function renderRevenue(){
   $('revBarLabels').innerHTML=labelHtml
 
   // Table based on view mode
-  const extraTotals={examExp:totalExamExpected,examCol:totalExamCollected,examWv:totalExamWaived,miscExp:totalMiscExpected,miscCol:totalMiscCollected,miscWv:totalMiscWaived}
+  const extraTotals={examExp:totalExamExpected,examCol:totalExamCollected,examWv:totalExamWaived,miscExp:totalMiscExpected,miscCol:totalMiscCollected,miscWv:totalMiscWaived,invCol:invTotalCollected}
   if(viewMode==='monthly') renderRevMonthly(monthData,totalAnnualExpected,totalAnnualCollected,totalPrevExpected,totalPrevCollected,grandExpected,grandCollected,calMonthCollected,extraTotals,stuFiltered,payFiltered,prevMarch)
   else if(viewMode==='classwise') renderRevClasswise(stuFiltered,extraTotals)
   else if(viewMode==='source') renderRevSource(payFiltered,stuFiltered)
@@ -4518,9 +4563,15 @@ function renderRevMonthly(monthData,annExp,annCol,prevExp,prevCol,grandExp,grand
     const mo2=extraTotals.miscExp-extraTotals.miscCol
     html+='<tr style="background:var(--surface2)"><td style="font-weight:600">Misc Fees (Board etc.)'+(extraTotals.miscWv>0?' <span style="font-size:10px;color:var(--yellow)">waived: ₹'+extraTotals.miscWv.toLocaleString('en-IN')+'</span>':'')+'</td><td style="text-align:right">'+extraTotals.miscExp.toLocaleString('en-IN')+'</td><td style="text-align:right;color:var(--muted)">—</td><td style="text-align:right;color:#22C55E">'+extraTotals.miscCol.toLocaleString('en-IN')+'</td><td style="text-align:right;color:#EF4444">'+(mo2>0?mo2.toLocaleString('en-IN'):'—')+'</td><td></td><td style="text-align:right"><span style="background:'+(mr>=90?'#22C55E':mr>=60?'#F59E0B':'#EF4444')+';color:#fff;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700">'+mr+'%</span></td></tr>'
   }
-  // Grand total
-  const gr=grandExp?Math.round(grandCol/grandExp*100):0
-  html+='<tr style="font-weight:800;background:var(--accent);color:#fff"><td>GRAND TOTAL</td><td style="text-align:right">'+grandExp.toLocaleString('en-IN')+'</td><td style="text-align:right">'+totalCash.toLocaleString('en-IN')+'</td><td style="text-align:right">'+grandCol.toLocaleString('en-IN')+'</td><td style="text-align:right">'+(grandExp-grandCol>0?(grandExp-grandCol).toLocaleString('en-IN'):'—')+'</td><td></td><td style="text-align:right"><span style="background:rgba(255,255,255,.25);padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700">'+gr+'%</span></td></tr>'
+  // Inventory row
+  if(extraTotals.invCol>0){
+    html+='<tr style="background:var(--surface2)"><td style="font-weight:600">Inventory Sales</td><td style="text-align:right;color:var(--muted)">—</td><td style="text-align:right;color:var(--muted)">—</td><td style="text-align:right;color:#22C55E">'+extraTotals.invCol.toLocaleString('en-IN')+'</td><td style="text-align:right;color:var(--muted)">—</td><td></td><td></td></tr>'
+  }
+  // Grand total (inventory is cash-only, no "expected")
+  const grandExpWithInv=grandExp
+  const grandColWithInv=grandCol+extraTotals.invCol
+  const gr=grandExpWithInv?Math.round(grandColWithInv/grandExpWithInv*100):0
+  html+='<tr style="font-weight:800;background:var(--accent);color:#fff"><td>GRAND TOTAL</td><td style="text-align:right">'+grandExpWithInv.toLocaleString('en-IN')+'</td><td style="text-align:right">'+totalCash.toLocaleString('en-IN')+'</td><td style="text-align:right">'+grandColWithInv.toLocaleString('en-IN')+'</td><td style="text-align:right">'+(grandExpWithInv-grandCol>0?(grandExpWithInv-grandCol).toLocaleString('en-IN'):'—')+'</td><td></td><td style="text-align:right"><span style="background:rgba(255,255,255,.25);padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700">'+gr+'%</span></td></tr>'
   html+='</tbody></table>'
   $('revTable').innerHTML=html
 }
@@ -4689,6 +4740,7 @@ function renderRevCashflow(stuFiltered,payFiltered,calMonthCollected,grandExpect
   html+='<tr style="background:var(--surface2)"><td style="font-weight:600">Previous Balance</td><td style="text-align:right;color:var(--accent)">'+totalPrevExpected.toLocaleString('en-IN')+'</td><td colspan="6" style="text-align:center;color:var(--muted);font-size:11px">carried over from last session</td></tr>'
   if(extraTotals&&extraTotals.examExp>0) html+='<tr style="background:var(--surface2)"><td style="font-weight:600">Exam Fees</td><td style="text-align:right;color:var(--accent)">'+extraTotals.examExp.toLocaleString('en-IN')+'</td><td colspan="6" style="text-align:center;color:var(--muted);font-size:11px">collected: ₹'+extraTotals.examCol.toLocaleString('en-IN')+'</td></tr>'
   if(extraTotals&&extraTotals.miscExp>0) html+='<tr style="background:var(--surface2)"><td style="font-weight:600">Misc Fees</td><td style="text-align:right;color:var(--accent)">'+extraTotals.miscExp.toLocaleString('en-IN')+'</td><td colspan="6" style="text-align:center;color:var(--muted);font-size:11px">collected: ₹'+extraTotals.miscCol.toLocaleString('en-IN')+'</td></tr>'
+  if(extraTotals&&extraTotals.invCol>0) html+='<tr style="background:var(--surface2)"><td style="font-weight:600">Inventory Sales</td><td style="text-align:right;color:var(--muted)">—</td><td colspan="6" style="text-align:center;color:var(--muted);font-size:11px">collected: ₹'+extraTotals.invCol.toLocaleString('en-IN')+'</td></tr>'
 
   // Projected year-end: actual so far + avg*remaining months
   const monthsLeft=11-currentIdx
