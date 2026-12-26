@@ -4870,6 +4870,7 @@ function renderViewFields(t){
 
 let _lastCanEditStudents=null
 let _payChan=null   // payments channel, so the dues matrix updates live
+let _lockChan=null  // profile_locked channel, real-time lock from admin
 let _duesDebounce=null  // debounce for live dues repaint
 
 function subscribeProfileAccess(){
@@ -4915,6 +4916,23 @@ function subscribeProfileAccess(){
     .on('postgres_changes',{event:'*',schema:'public',table:'payment_allocations'},_onPay)
     .on('postgres_changes',{event:'*',schema:'public',table:'payments'},_onPay)
     .subscribe((status)=>console.log('[RT] MT payments channel:',status))
+
+  if(_lockChan){try{sb.removeChannel(_lockChan)}catch(e){}_lockChan=null}
+  _lockChan=sb.channel('mt_lock_'+MY_CLASS.section_id)
+    .on('postgres_changes',{event:'UPDATE',schema:'public',table:'students'},payload=>{
+      const row=payload.new||{}
+      const stu=CLASS_STUDENTS.find(s=>s.students?.student_id===row.student_id)
+      if(!stu)return
+      const wasLocked=!!stu.students.profile_locked
+      const nowLocked=!!row.profile_locked
+      if(wasLocked===nowLocked)return
+      stu.students.profile_locked=nowLocked
+      toast(nowLocked?'Admin locked '+esc(stu.students.full_name)+'\'s profile':'Admin unlocked '+esc(stu.students.full_name)+'\'s profile','info')
+      if($('modal-overlay')?.classList.contains('open')&&window._profileStudentId===row.student_id){
+        const eid=stu.enrollment_id
+        if(eid)viewStudentProfile(eid)
+      }
+    }).subscribe((status)=>console.log('[RT] MT profile-lock channel:',status))
 }
 function prependActivity(text,type){
   const actEl=$('dashActivity');if(!actEl)return
