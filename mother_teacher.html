@@ -2328,18 +2328,18 @@ async function viewStudentProfile(eid){
     {k:'full_name',label:'Student Name (as per AADHAR)',val:s.full_name,locked:pLocked},
     {k:'father_name',label:'Father\'s Name (as per AADHAR)',val:s.father_name,locked:pLocked},
     {k:'mother_name',label:'Mother\'s Name (as per AADHAR)',val:s.mother_name,locked:pLocked},
-    {k:'phone',label:'Phone',val:s.phone},
-    {k:'alt_phone',label:'Alt Phone',val:s.alt_phone},
-    {k:'aadhar_no',label:'Aadhaar No',val:s.aadhar_no},
-    {k:'gender',label:'Gender',val:s.gender,type:'select',options:['','Male','Female']},
-    {k:'blood_group',label:'Blood Group',val:s.blood_group,type:'select',options:['','A+','A-','B+','B-','AB+','AB-','O+','O-']},
+    {k:'phone',label:'Phone',val:s.phone,locked:pLocked},
+    {k:'alt_phone',label:'Alt Phone',val:s.alt_phone,locked:pLocked},
+    {k:'aadhar_no',label:'Aadhaar No',val:s.aadhar_no,locked:pLocked},
+    {k:'gender',label:'Gender',val:s.gender,type:'select',options:['','Male','Female'],locked:pLocked},
+    {k:'blood_group',label:'Blood Group',val:s.blood_group,type:'select',options:['','A+','A-','B+','B-','AB+','AB-','O+','O-'],locked:pLocked},
     {k:'admission_number',label:'Admission No',val:s.admission_number,locked:true},
     {k:'dob',label:'Date of Birth',val:s.dob,type:'date',locked:pLocked},
-    {k:'admission_date',label:'Date of Admission / Joining',val:s.admission_date,type:'date',locked:admLocked},
+    {k:'admission_date',label:'Date of Admission / Joining',val:s.admission_date,type:'date',locked:pLocked||admLocked},
   ]
 
   const fieldsHtml=fields.map(f=>{
-    const lockBadge=(f.locked&&pLocked&&['full_name','father_name','mother_name','dob'].includes(f.k))?' <span style="font-size:9px;color:#991B1B;background:#FEE2E2;padding:1px 6px;border-radius:4px;margin-left:4px">LOCKED — Affidavit</span>':''
+    const lockBadge=(f.locked&&pLocked)?' <span style="font-size:9px;color:#991B1B;background:#FEE2E2;padding:1px 6px;border-radius:4px;margin-left:4px">LOCKED</span>':''
     return '<div style="margin-bottom:12px"><label style="'+lbl+'">'+f.label+lockBadge+'</label>'
     +(f.type==='select'
       ?'<select id="sp_'+f.k+'" '+((canEdit&&!f.locked)?'':' disabled')+' style="'+inp+(f.locked?';background:var(--lav-100);color:var(--ink-soft)':'')+'">'+f.options.map(o=>'<option value="'+esc(o)+'"'+(f.val===o?' selected':'')+'>'+esc(o||'— Select —')+'</option>').join('')+'</select>'
@@ -2375,7 +2375,7 @@ async function viewStudentProfile(eid){
         +'</div>'
         +'<div style="font-size:10.5px;color:var(--ink-faint);margin-top:2px">City: NIT Faridabad (fixed). Enter the student\'s current residential address only — not a native / home-state address.</div>'
         +'</div>'
-      if(canEdit&&pLocked) return '<div style="margin-bottom:14px"><label style="'+lbl+'">Address <span style="font-size:9px;color:#991B1B;background:#FEE2E2;padding:1px 6px;border-radius:4px;margin-left:6px">LOCKED — Affidavit</span></label><div style="font-size:13px;color:var(--ink);padding:8px 12px;background:var(--lav-100);border-radius:var(--radius-sm);border:1px solid var(--line)">'+esc(_addrRaw||'—')+'</div></div>'
+      if(canEdit&&pLocked) return '<div style="margin-bottom:14px"><label style="'+lbl+'">Address <span style="font-size:9px;color:#991B1B;background:#FEE2E2;padding:1px 6px;border-radius:4px;margin-left:6px">LOCKED</span></label><div style="font-size:13px;color:var(--ink);padding:8px 12px;background:var(--lav-100);border-radius:var(--radius-sm);border:1px solid var(--line)">'+esc(_addrRaw||'—')+'</div></div>'
       return '<div style="margin-bottom:12px"><label style="'+lbl+'">Address</label><div style="font-size:13px;color:var(--ink)">'+esc(_addrRaw||'—')+'</div></div>'
     }()
     +'<div style="margin-top:6px;margin-bottom:14px"><label style="'+lbl+'">Class &amp; Section</label>'
@@ -2388,6 +2388,7 @@ async function viewStudentProfile(eid){
       :'<div style="font-weight:700;font-size:14px">'+esc(MY_CLASS.classes?.name||'?')+' &middot; '+esc(MY_CLASS.class_sections?.name||'?')+'</div>')
     +'</div>'
     +(!canEdit?'<div style="background:var(--warn-soft);border:1px solid var(--warn);border-radius:var(--radius-sm);padding:10px 14px;font-size:12.5px;margin-bottom:14px">'+(reqPending?'Editing is locked. Your access request has been sent — waiting for admin approval.':'Profile editing is locked. Request access from admin to make changes.')+'</div>':'')
+    +(canEdit&&pLocked?'<div style="background:#FEE2E2;border:1px solid #EF4444;border-radius:var(--radius-sm);padding:10px 14px;font-size:12.5px;margin-bottom:14px;color:#991B1B"><strong>Profile Locked by Admin</strong> — Only notes can be edited. Roll numbers can still be changed from the Roll Numbers tab.</div>':'')
     +'<div style="margin-top:14px;margin-bottom:14px"><label style="'+lbl+'">Notes</label>'
     +'<textarea id="sp_notes" rows="3" '+(canEdit?'':'disabled')+' style="width:100%;font-size:13px;padding:10px;border:1.5px solid var(--line);border-radius:var(--radius-sm);resize:vertical;font-family:var(--font);box-sizing:border-box" placeholder="Add notes about this student...">'+esc(s.notes||'')+'</textarea>'
     +(canEdit?'<div style="margin-top:6px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">'

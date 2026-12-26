@@ -345,7 +345,8 @@ tbody tr:hover td{background:var(--lav-50)}
 #profileModal{position:fixed;inset:0;z-index:500;display:none;align-items:center;justify-content:center;padding:20px}
 #profileModal.show{display:flex}
 #profileModal .backdrop{position:fixed;inset:0;background:rgba(34,31,53,.45)}
-.profile-sheet{position:relative;background:#fff;border-radius:var(--radius-lg);max-width:680px;width:100%;max-height:90vh;overflow-y:auto;padding:26px;z-index:1}
+.profile-sheet{position:relative;background:#fff;border-radius:var(--radius-lg);max-width:680px;width:100%;max-height:90vh;overflow:hidden;z-index:1;display:flex;flex-direction:column}
+.profile-sheet-inner{overflow-y:auto;padding:26px;flex:1}
 .profile-hero{display:flex;align-items:center;gap:18px;margin-bottom:18px;padding-bottom:18px;border-bottom:1px solid var(--line)}
 .av-lg{width:68px;height:68px;border-radius:50%;background:linear-gradient(135deg,#7B6EF6,var(--indigo));color:#fff;display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:800;flex-shrink:0}
 .profile-hero h3{font-size:18px;font-weight:800}
@@ -2632,7 +2633,8 @@ tbody tr:hover td{background:var(--lav-50)}
 <div id="profileModal">
   <div class="backdrop" onclick="closeProfile()"></div>
   <div class="profile-sheet">
-    <div class="modal-head"><h3>Student Profile</h3><button class="modal-close" onclick="closeProfile()"><svg viewBox="0 0 24 24" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button></div>
+   <div class="profile-sheet-inner">
+    <div class="modal-head"><h3>Student Profile</h3><div style="display:flex;align-items:center;gap:8px"><button id="pm_lock_btn" onclick="toggleProfileLock()" style="display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:6px;font-size:11px;font-weight:700;cursor:pointer;border:1px solid var(--line);background:transparent"></button><button class="modal-close" onclick="closeProfile()"><svg viewBox="0 0 24 24" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button></div></div>
     <div class="profile-hero">
       <div class="av-lg" id="pm_av">?</div>
       <div><h3 id="pm_name">—</h3><div class="desig" id="pm_class"></div><div class="tag-row" id="pm_tags"></div></div>
@@ -2649,6 +2651,7 @@ tbody tr:hover td{background:var(--lav-50)}
       <button class="btn btn-ghost btn-sm" onclick="openUploadDocModal()">Upload Document</button>
       <button class="btn btn-ghost btn-sm" id="pm_flag_btn" style="border-color:#EF4444;color:#DC2626" onclick="openFlagModal()">Flag Profile</button>
     </div>
+   </div>
   </div>
 </div>
 
@@ -4862,6 +4865,9 @@ async function openProfile(enrollId){
   const rpb=$('pm_remove_photo_btn');if(rpb)rpb.style.display=s?.photo_url?'':'none'
   $('pm_class').textContent='Class '+(e.classes?.name||'?')+'-'+(e.class_sections?.name||'?')+(e.streams?.name?' · '+e.streams.name:'')+' · Roll '+(e.roll_no||'—')
   $('pm_tags').innerHTML='<span class="pill pill-neutral">'+esc(s?.student_id||'')+'</span><span class="pill pill-neutral">S.No '+esc(e.s_no||'—')+'</span><span class="pill '+(e.status==='active'?'pill-success':'pill-warn')+'">'+esc(e.status||'')+'</span>'
+  _profileStudentId=s?.student_id||null
+  _profileLocked=!!s?.profile_locked
+  updateLockBtn()
   // MIS / UDISE class mismatch highlight
   const origClass=e.classes?.name||''
   const misClass=s?.mis_class||''
@@ -4932,7 +4938,27 @@ async function deleteStudentDoc(sid,fileUrl,fileType,btn){
   toast((fileType||'Document')+' deleted','success')
   const chip=btn&&btn.closest('span');if(chip)chip.remove()
 }
-function closeProfile(){$('profileModal').classList.remove('show');_profileEnrollId=null}
+function closeProfile(){$('profileModal').classList.remove('show');_profileEnrollId=null;_profileStudentId=null}
+let _profileStudentId=null,_profileLocked=false
+function updateLockBtn(){
+  const btn=$('pm_lock_btn');if(!btn)return
+  if(_profileLocked){
+    btn.innerHTML='<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg> Profile Locked'
+    btn.style.borderColor='#EF4444';btn.style.color='#DC2626';btn.style.background='#FEF2F2'
+  }else{
+    btn.innerHTML='<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg> Profile Open'
+    btn.style.borderColor='#22C55E';btn.style.color='#16A34A';btn.style.background='#F0FDF4'
+  }
+}
+async function toggleProfileLock(){
+  if(!_profileStudentId)return
+  const newVal=!_profileLocked
+  const{error}=await sb.from('students').update({profile_locked:newVal}).eq('student_id',_profileStudentId)
+  if(error){toast('Failed: '+error.message,'error');return}
+  _profileLocked=newVal
+  updateLockBtn()
+  toast(newVal?'Profile locked — teachers cannot edit this student':'Profile unlocked — teachers can edit this student','success')
+}
 function openFlagModal(){
   if(!_profileEnrollId)return
   openModal('Flag Student Profile',
