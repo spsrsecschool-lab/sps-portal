@@ -631,6 +631,7 @@ tbody tr:nth-child(n+4){animation-delay:.08s}
       <div class="tab-row" style="margin-bottom:12px">
         <button class="tab-btn active" onclick="switchMcTab('list',this)">Students</button>
         <button class="tab-btn" onclick="switchMcTab('notes',this);loadCtNotes()">Notes & Affidavit</button>
+        <button class="tab-btn" onclick="switchMcTab('observations',this);loadMtObservations()">Observations</button>
       </div>
       <div id="mcTab-list">
       <div class="card" style="margin-bottom:16px">
@@ -649,6 +650,15 @@ tbody tr:nth-child(n+4){animation-delay:.08s}
       </div>
       <div id="mcTab-notes" style="display:none">
         <div id="ctNotesBody"><div class="loading-row"><div class="spinner"></div></div></div>
+      </div>
+      <div id="mcTab-observations" style="display:none">
+        <div id="mtObsDeadlineInfo" style="display:none;margin-bottom:14px"></div>
+        <div id="mtObsProgressBar" style="display:none;margin-bottom:14px"></div>
+        <div class="search-bar" style="margin-bottom:14px">
+          <div class="fg" style="max-width:220px"><label>Search</label><input id="mtObsSearch" placeholder="Name or roll…" oninput="filterMtObservations()"></div>
+          <button class="btn btn-primary btn-sm" onclick="mtObsSaveAll()" style="white-space:nowrap">Save All</button>
+        </div>
+        <div id="mtObsBody"><div class="loading-row"><div class="spinner"></div></div></div>
       </div>
     </div>
 
@@ -5114,6 +5124,101 @@ function viewMTNotice(id){
   $('noticesContent').style.display='none'
   const det=$('noticeDetail');det.innerHTML=h;det.style.display=''
 }
+
+// ═══════════════════════════════════════════════════════════════
+// MOTHER TEACHER OBSERVATIONS
+// ═══════════════════════════════════════════════════════════════
+let _mtObsRaw=[],_mtObsActive=false
+async function loadMtObservations(){
+  const el=$('mtObsBody');if(!el)return;ldg(el)
+  if(!MY_CLASS||!SESS){emp(el,'No class assigned.');return}
+  const tid=MY_CLASS.teacher_id||window.TEACHER_ID
+  const[stuRes,obsRes,dlRes]=await Promise.all([
+    sb.from('student_enrollments').select('enrollment_id,roll_no,students(full_name,father_name,student_id)').eq('class_id',MY_CLASS.class_id).eq('section_id',MY_CLASS.section_id).eq('session_id',SESS.session_id).eq('status','active').eq('relieved',false).order('roll_no'),
+    sb.from('student_observations').select('*').eq('teacher_id',tid).eq('session_id',SESS.session_id).eq('class_id',MY_CLASS.class_id).eq('section_id',MY_CLASS.section_id),
+    sb.from('observation_deadlines').select('*').eq('session_id',SESS.session_id).eq('is_active',true).order('created_at',{ascending:false}).limit(1)
+  ])
+  const students=stuRes.data||[],existingObs=obsRes.data||[],deadline=(dlRes.data||[])[0]||null
+  _mtObsActive=!!deadline
+  const obsMap={};existingObs.forEach(o=>{obsMap[o.student_id]=o})
+  _mtObsRaw=students.map(s=>({...s,obs:obsMap[s.students?.student_id]||null}))
+  const dlEl=$('mtObsDeadlineInfo')
+  if(!_mtObsActive&&dlEl){
+    dlEl.style.display='';dlEl.innerHTML='<div class="card" style="padding:10px 16px;border-left:4px solid #9CA3AF;background:#F9FAFB"><span style="font-weight:700;font-size:12.5px;color:var(--ink-soft)">Observations are currently closed by admin.</span></div>'
+  } else if(deadline&&dlEl){
+    const dl=new Date(deadline.deadline_date),now=new Date(),overdue=now>dl
+    dlEl.style.display='';dlEl.innerHTML='<div class="card" style="padding:10px 16px;border-left:4px solid '+(overdue?'#EF4444':'#3B82F6')+'"><span style="font-weight:700;font-size:12.5px">'+(overdue?'Deadline passed':'Deadline')+': </span><span style="font-size:12.5px">'+dl.toLocaleDateString('en-IN',{day:'2-digit',month:'short',year:'numeric'})+' '+dl.toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'})+'</span></div>'
+  } else if(dlEl) dlEl.style.display='none'
+  renderMtObs(_mtObsRaw)
+}
+function filterMtObservations(){
+  const q=($('mtObsSearch')?.value||'').toLowerCase()
+  renderMtObs(_mtObsRaw.filter(s=>!q||s.students?.full_name?.toLowerCase().includes(q)||String(s.roll_no).includes(q)))
+}
+function _mtObsUpdateProgress(){
+  const bar=$('mtObsProgressBar')
+  if(!bar||!_mtObsRaw.length){if(bar)bar.style.display='none';return}
+  let done=0;_mtObsRaw.forEach(s=>{
+    const ta=document.getElementById('mtobs_ta_'+s.enrollment_id)
+    if(ta&&ta.value.trim())done++;else if(s.obs?.observation)done++
+  })
+  const total=_mtObsRaw.length,pct=total?Math.round(done/total*100):0
+  const color=pct>=100?'#16A34A':pct>0?'#F59E0B':'#E5E7EB'
+  bar.style.display=''
+  bar.innerHTML='<div style="display:flex;align-items:center;gap:10px"><div style="flex:1;height:10px;background:#E5E7EB;border-radius:5px;overflow:hidden"><div style="width:'+pct+'%;height:100%;background:'+color+';border-radius:5px;transition:width .3s"></div></div><span style="font-size:13px;font-weight:700;min-width:80px;text-align:right">'+done+'/'+total+' done</span></div>'
+}
+function renderMtObs(students){
+  const el=$('mtObsBody');if(!el)return
+  if(!students.length){emp(el,'No students found.');return}
+  const inp='width:100%;font-family:var(--font);font-size:13px;padding:9px 12px;border:1.5px solid var(--line);border-radius:8px;outline:none;color:var(--ink);background:var(--lav-50);box-sizing:border-box;min-height:70px;resize:vertical'
+  el.innerHTML=students.map(s=>{
+    const sid=s.students?.student_id||''
+    const existing=s.obs?.observation||''
+    return '<div class="card" style="margin-bottom:10px;padding:14px"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">'
+      +'<div><span style="font-weight:700;font-size:13.5px">'+esc(s.students?.full_name||'?')+'</span><span style="font-size:11.5px;color:var(--ink-soft);margin-left:8px">Roll '+esc(String(s.roll_no||'—'))+' · '+esc(s.students?.father_name||'')+'</span></div>'
+      +'<span id="mtobs_st_'+s.enrollment_id+'" style="font-size:10px;font-weight:700;padding:2px 8px;border-radius:999px;'+(existing?'background:#DCFCE7;color:#16A34A':'background:#F3F4F6;color:var(--ink-faint)')+'">'+( existing?'Saved':'Pending')+'</span>'
+      +'</div>'
+      +'<textarea id="mtobs_ta_'+s.enrollment_id+'" data-sid="'+esc(sid)+'" placeholder="'+(_mtObsActive?'Write observation…':'Observations closed by admin')+'" style="'+inp+(_mtObsActive?'':';background:#F3F4F6;color:var(--ink-faint)')+'" '+(_mtObsActive?'onblur="mtObsSaveSingle(this,\''+esc(sid)+'\',\''+s.enrollment_id+'\')" oninput="_mtObsUpdateProgress()"':'disabled')+'>'+esc(existing)+'</textarea>'
+      +'</div>'
+  }).join('')
+  _mtObsUpdateProgress()
+}
+async function mtObsSaveSingle(ta,studentId,eid){
+  if(!_mtObsActive){toast('Observations are closed by admin','error');return}
+  const text=ta.value.trim()
+  if(!text||!studentId)return
+  const tid=MY_CLASS.teacher_id||window.TEACHER_ID
+  const{error}=await sb.from('student_observations').upsert({
+    student_id:studentId,teacher_id:tid,session_id:SESS.session_id,
+    class_id:MY_CLASS.class_id,section_id:MY_CLASS.section_id,observation:text,updated_at:new Date().toISOString()
+  },{onConflict:'student_id,teacher_id,session_id'})
+  const badge=$('mtobs_st_'+eid)
+  if(!error&&badge){badge.textContent='Saved';badge.style.background='#DCFCE7';badge.style.color='#16A34A'}
+  const s=_mtObsRaw.find(r=>r.enrollment_id===eid);if(s)s.obs={observation:text}
+}
+async function mtObsSaveAll(){
+  if(!_mtObsActive){toast('Observations are closed by admin','error');return}
+  const rows=[]
+  const tid=MY_CLASS.teacher_id||window.TEACHER_ID
+  _mtObsRaw.forEach(s=>{
+    const ta=document.getElementById('mtobs_ta_'+s.enrollment_id)
+    const text=ta?.value?.trim()
+    if(text&&s.students?.student_id){
+      rows.push({student_id:s.students.student_id,teacher_id:tid,session_id:SESS.session_id,class_id:MY_CLASS.class_id,section_id:MY_CLASS.section_id,observation:text,updated_at:new Date().toISOString()})
+    }
+  })
+  if(!rows.length){toast('No observations to save','error');return}
+  const{error}=await sb.from('student_observations').upsert(rows,{onConflict:'student_id,teacher_id,session_id'})
+  if(error){toast('Failed: '+error.message,'error')} else {
+    toast(rows.length+' observations saved','success')
+    rows.forEach(r=>{
+      const s=_mtObsRaw.find(x=>x.students?.student_id===r.student_id)
+      if(s){s.obs={observation:r.observation};const b=$('mtobs_st_'+s.enrollment_id);if(b){b.textContent='Saved';b.style.background='#DCFCE7';b.style.color='#16A34A'}}
+    })
+  }
+  _mtObsUpdateProgress()
+}
+
 </script>
 </body>
 </html>

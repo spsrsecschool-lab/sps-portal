@@ -916,6 +916,7 @@ tbody tr:hover td{background:var(--lav-50)}
         <button class="tab-btn" onclick="switchTab('stuTab','notes',this);loadStudentNotes()">Notes</button>
         <button class="tab-btn" onclick="switchTab('stuTab','affidavit',this);loadAffidavitTab()">Affidavit</button>
         <button class="tab-btn" onclick="switchTab('stuTab','reminders',this);loadReminders()">Reminders</button>
+        <button class="tab-btn" onclick="switchTab('stuTab','observations',this);loadObservationsTab()">Observations</button>
       </div>
       <div id="stuTab-list">
       <div class="search-bar">
@@ -998,6 +999,36 @@ tbody tr:hover td{background:var(--lav-50)}
           <div class="card" style="flex:1;min-width:120px;padding:14px;text-align:center"><div id="affStatDone" style="font-size:22px;font-weight:800;color:#22C55E">—</div><div style="font-size:11px;color:var(--ink-soft);margin-top:3px">Completed</div></div>
         </div>
         <div id="affBody"><div class="loading-row"><div class="spinner"></div></div></div>
+      </div>
+      <div id="stuTab-observations" style="display:none">
+        <div id="obsToggleBanner" style="margin-bottom:14px"></div>
+        <div class="tab-row" style="margin-bottom:14px">
+          <button class="tab-btn active" onclick="switchTab('obsSubTab','student',this);loadObsStudentView()">Student View</button>
+          <button class="tab-btn" onclick="switchTab('obsSubTab','progress',this);loadObsProgress()">Progress</button>
+        </div>
+        <div id="obsSubTab-student">
+          <div class="search-bar" style="margin-bottom:14px">
+            <div class="fg" style="max-width:160px"><label>Class</label><select id="obsClassFilter" onchange="loadObsSections();loadObsStudentView()"><option value="">All Classes</option></select></div>
+            <div class="fg" id="obsSectionFilter_fg" style="display:none;max-width:140px"><label>Section</label><select id="obsSectionFilter" onchange="loadObsStudentView()"><option value="">All sections</option></select></div>
+            <div class="fg" style="max-width:220px"><label>Search Student</label><input type="text" id="obsStudentSearch" placeholder="Name, father..." oninput="filterObsStudentCards()"></div>
+          </div>
+          <div id="obsStudentBody"><div class="loading-row"><div class="spinner"></div></div></div>
+        </div>
+        <div id="obsSubTab-progress" style="display:none">
+          <div class="search-bar" style="margin-bottom:14px;align-items:flex-end">
+            <div class="fg" style="max-width:160px"><label>Class</label><select id="obsProgClassFilter" onchange="loadObsProgress()"><option value="">All Classes</option></select></div>
+            <div class="fg" style="max-width:220px"><label>Search Teacher</label><input type="text" id="obsProgSearch" placeholder="Teacher name..." oninput="filterObsProgressRows()"></div>
+            <button class="btn btn-primary btn-sm" onclick="openSetObsDeadline()" style="white-space:nowrap">Set Deadline</button>
+          </div>
+          <div id="obsDeadlineBanner" style="display:none;margin-bottom:14px"></div>
+          <div id="obsProgressStats" style="display:flex;gap:10px;margin-bottom:16px;flex-wrap:wrap">
+            <div class="card" style="flex:1;min-width:120px;padding:14px;text-align:center"><div id="obsStatTotal" style="font-size:22px;font-weight:800;color:var(--ink)">—</div><div style="font-size:11px;color:var(--ink-soft);margin-top:3px">Total Teachers</div></div>
+            <div class="card" style="flex:1;min-width:120px;padding:14px;text-align:center"><div id="obsStatDone" style="font-size:22px;font-weight:800;color:#22C55E">—</div><div style="font-size:11px;color:var(--ink-soft);margin-top:3px">Completed</div></div>
+            <div class="card" style="flex:1;min-width:120px;padding:14px;text-align:center"><div id="obsStatProgress" style="font-size:22px;font-weight:800;color:#F59E0B">—</div><div style="font-size:11px;color:var(--ink-soft);margin-top:3px">In Progress</div></div>
+            <div class="card" style="flex:1;min-width:120px;padding:14px;text-align:center"><div id="obsStatNotStarted" style="font-size:22px;font-weight:800;color:#EF4444">—</div><div style="font-size:11px;color:var(--ink-soft);margin-top:3px">Not Started</div></div>
+          </div>
+          <div id="obsProgressBody"><div class="loading-row"><div class="spinner"></div></div></div>
+        </div>
       </div>
     </div>
 
@@ -20040,6 +20071,225 @@ async function deleteNotice(id){
   const{error}=await sb.from('notices').update({is_active:false}).eq('id',id)
   if(error){toast('Failed: '+error.message,'error');return}
   toast('Notice removed','success');loadNotices()
+}
+
+// ═══════════════════════════════════════════════════════════════
+// STUDENT OBSERVATIONS
+// ═══════════════════════════════════════════════════════════════
+let _obsAllData=null, _obsRealtimeChan=null, _obsIsActive=false
+async function loadObservationsTab(){
+  populateClassFilter('obsClassFilter')
+  populateClassFilter('obsProgClassFilter')
+  await loadObsToggleBanner()
+  loadObsStudentView()
+  if(!_obsRealtimeChan){
+    _obsRealtimeChan=sb.channel('obs_rt').on('postgres_changes',{event:'*',schema:'public',table:'student_observations'},()=>{
+      if($('stuTab-observations')?.style.display!=='none'){
+        if($('obsSubTab-progress')?.style.display!=='none')loadObsProgress()
+        if($('obsSubTab-student')?.style.display!=='none')loadObsStudentView()
+      }
+    }).subscribe()
+  }
+}
+async function loadObsToggleBanner(){
+  const el=$('obsToggleBanner');if(!el)return
+  const{data}=await sb.from('observation_deadlines').select('*').eq('session_id',SESS.session_id).eq('is_active',true).order('created_at',{ascending:false}).limit(1)
+  const active=data?.length>0
+  _obsIsActive=active
+  if(active){
+    const dl=data[0],d=dl.deadline_date?new Date(dl.deadline_date):null
+    const dlText=d?' · Deadline: '+d.toLocaleDateString('en-IN',{day:'2-digit',month:'short',year:'numeric'})+' '+d.toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'}):''
+    el.innerHTML='<div class="card" style="padding:14px 18px;display:flex;justify-content:space-between;align-items:center;border-left:4px solid #16A34A;background:#F0FDF4">'
+      +'<div><span style="font-weight:800;font-size:14px;color:#16A34A">Observations Active</span><span style="font-size:12.5px;color:var(--ink-soft);margin-left:10px">Teachers can write observations'+dlText+'</span></div>'
+      +'<button class="btn btn-sm" style="background:#EF4444;color:#fff;border:none;font-weight:700" onclick="toggleObsProcess(false)">Stop Observations</button></div>'
+  } else {
+    el.innerHTML='<div class="card" style="padding:14px 18px;display:flex;justify-content:space-between;align-items:center;border-left:4px solid #9CA3AF;background:#F9FAFB">'
+      +'<div><span style="font-weight:800;font-size:14px;color:var(--ink-soft)">Observations Inactive</span><span style="font-size:12.5px;color:var(--ink-faint);margin-left:10px">Teachers cannot write observations right now</span></div>'
+      +'<button class="btn btn-primary btn-sm" onclick="openStartObsProcess()">Start Observations</button></div>'
+  }
+}
+function openStartObsProcess(){
+  openModal('Start Observation Process',
+    '<p style="font-size:13px;color:var(--ink-soft);margin-bottom:16px">Once started, all subject teachers and class teachers will be able to write observations for their students. You can optionally set a deadline.</p>'
+    +'<div class="field-grp"><label>Deadline (optional)</label><input type="datetime-local" id="obsStartDeadline" style="width:100%"></div>',
+    '<button class="btn btn-ghost" onclick="closeModal()">Cancel</button><button class="btn btn-primary" onclick="startObsProcess()">Start</button>')
+}
+async function startObsProcess(){
+  const dl=$('obsStartDeadline')?.value
+  await sb.from('observation_deadlines').update({is_active:false}).eq('session_id',SESS.session_id)
+  const row={session_id:SESS.session_id,is_active:true,created_by:'admin'}
+  if(dl)row.deadline_date=new Date(dl).toISOString()
+  const{error}=await sb.from('observation_deadlines').insert(row)
+  if(error){toast('Failed: '+error.message,'error');return}
+  toast('Observation process started','success');closeModal()
+  await loadObsToggleBanner();loadObsProgress()
+}
+async function toggleObsProcess(activate){
+  if(!activate&&!confirm('Stop the observation process? Teachers will no longer be able to add observations.'))return
+  await sb.from('observation_deadlines').update({is_active:false}).eq('session_id',SESS.session_id)
+  if(activate){
+    const{error}=await sb.from('observation_deadlines').insert({session_id:SESS.session_id,is_active:true,created_by:'admin'})
+    if(error){toast('Failed: '+error.message,'error');return}
+  }
+  toast(activate?'Observations started':'Observations stopped','success')
+  await loadObsToggleBanner();loadObsProgress()
+}
+function loadObsSections(){
+  const cls=$('obsClassFilter')?.value
+  const fg=$('obsSectionFilter_fg'),sel=$('obsSectionFilter')
+  if(!cls||!fg||!sel){if(fg)fg.style.display='none';return}
+  const secs=(ALL_SECTIONS||[]).filter(s=>s.class_id===cls)
+  if(secs.length<=1){fg.style.display='none';sel.innerHTML='<option value="">All sections</option>';return}
+  fg.style.display='';sel.innerHTML='<option value="">All sections</option>'+secs.map(s=>'<option value="'+s.section_id+'">'+esc(s.name)+'</option>').join('')
+}
+let _obsStudentRaw=[]
+async function loadObsStudentView(){
+  const el=$('obsStudentBody');if(!el)return;ldg(el)
+  if(!SESS){emp(el,'No active session');return}
+  const cls=$('obsClassFilter')?.value||'',sec=$('obsSectionFilter')?.value||''
+  let eq=sb.from('student_enrollments').select('enrollment_id,roll_no,class_id,section_id,students(student_id,full_name,father_name),classes(name),class_sections(name)').eq('session_id',SESS.session_id).eq('status','active').eq('relieved',false).order('roll_no')
+  if(cls)eq=eq.eq('class_id',cls)
+  if(sec)eq=eq.eq('section_id',sec)
+  const{data:students}=await eq
+  if(!students?.length){emp(el,'No students found.');return}
+  const sids=students.map(s=>s.students?.student_id).filter(Boolean)
+  const{data:obs}=await sb.from('student_observations').select('*').eq('session_id',SESS.session_id).in('student_id',sids)
+  const{data:maps}=await sb.from('teacher_subject_class_map').select('teacher_id,class_id,section_id,subject_id,subjects(name),teachers(full_name)').eq('session_id',SESS.session_id)
+  _obsStudentRaw=students.map(s=>{
+    const sid=s.students?.student_id
+    const stuObs=(obs||[]).filter(o=>o.student_id===sid)
+    const classMaps=(maps||[]).filter(m=>m.class_id===s.class_id&&m.section_id===s.section_id)
+    const uniqueTeachers=[...new Map(classMaps.map(m=>[m.teacher_id,m])).values()]
+    const teacherObs=uniqueTeachers.map(t=>{
+      const o=stuObs.find(o=>o.teacher_id===t.teacher_id)
+      const subs=classMaps.filter(m=>m.teacher_id===t.teacher_id).map(m=>m.subjects?.name||'?')
+      return{teacher_id:t.teacher_id,name:t.teachers?.full_name||'?',subjects:[...new Set(subs)],observation:o?.observation||null,date:o?.updated_at||o?.created_at||null}
+    })
+    return{...s,sid,teacherObs}
+  })
+  renderObsStudentCards(_obsStudentRaw)
+}
+function filterObsStudentCards(){
+  const q=($('obsStudentSearch')?.value||'').toLowerCase()
+  renderObsStudentCards(_obsStudentRaw.filter(s=>!q||s.students?.full_name?.toLowerCase().includes(q)||s.students?.father_name?.toLowerCase().includes(q)))
+}
+function renderObsStudentCards(students){
+  const el=$('obsStudentBody');if(!el)return
+  if(!students.length){emp(el,'No students found.');return}
+  el.innerHTML=students.map(s=>{
+    const cls=esc((s.classes?.name||'?')+'-'+(s.class_sections?.name||''))
+    const filled=s.teacherObs.filter(t=>t.observation).length
+    const total=s.teacherObs.length
+    let cards=s.teacherObs.map(t=>{
+      if(t.observation){
+        const dt=t.date?new Date(t.date).toLocaleDateString('en-IN',{day:'2-digit',month:'short'}):'—'
+        return '<div style="background:var(--lav-50);border:1px solid var(--line);border-radius:8px;padding:10px 14px;margin-bottom:8px">'
+          +'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px"><span style="font-weight:700;font-size:12.5px">'+esc(t.name)+'</span><span style="font-size:10.5px;color:var(--ink-faint)">'+dt+'</span></div>'
+          +'<div style="font-size:10.5px;color:var(--ink-soft);margin-bottom:4px">'+esc(t.subjects.join(', '))+'</div>'
+          +'<div style="font-size:13px;line-height:1.5">'+esc(t.observation)+'</div></div>'
+      }
+      return '<div style="background:#FEF3C7;border:1px solid #FBBF24;border-radius:8px;padding:8px 14px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center">'
+        +'<span style="font-weight:600;font-size:12.5px">'+esc(t.name)+' <span style="font-weight:400;color:var(--ink-soft);font-size:11px">('+esc(t.subjects.join(', '))+')</span></span>'
+        +'<span style="font-size:10.5px;color:#92400E;font-weight:600">Pending</span></div>'
+    }).join('')
+    if(!s.teacherObs.length)cards='<div style="font-size:12.5px;color:var(--ink-faint)">No subject teachers assigned for this class.</div>'
+    return '<div class="card" style="margin-bottom:12px;padding:16px"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">'
+      +'<div><span style="font-weight:800;font-size:14px">'+esc(s.students?.full_name||'?')+'</span><span style="font-size:12px;color:var(--ink-soft);margin-left:8px">'+cls+' · Roll '+esc(String(s.roll_no||'—'))+'</span></div>'
+      +'<div style="font-size:11.5px;font-weight:700;'+(filled===total&&total?'color:#16A34A':'color:#D97706')+'">'+filled+'/'+total+' observations</div>'
+      +'</div>'+cards+'</div>'
+  }).join('')
+}
+
+let _obsProgressRaw=[]
+async function loadObsProgress(){
+  const el=$('obsProgressBody');if(!el)return;ldg(el)
+  if(!SESS){emp(el,'No active session');return}
+  const cls=$('obsProgClassFilter')?.value||''
+  const[maps,allEnr,allObs,deadline]=await Promise.all([
+    sb.from('teacher_subject_class_map').select('teacher_id,class_id,section_id,subject_id,teachers(full_name),classes(name),class_sections(name),subjects(name)').eq('session_id',SESS.session_id).then(r=>r.data||[]),
+    sb.from('student_enrollments').select('enrollment_id,class_id,section_id,students(student_id)').eq('session_id',SESS.session_id).eq('status','active').eq('relieved',false).then(r=>r.data||[]),
+    sb.from('student_observations').select('student_id,teacher_id,class_id,section_id').eq('session_id',SESS.session_id).then(r=>r.data||[]),
+    sb.from('observation_deadlines').select('*').eq('session_id',SESS.session_id).eq('is_active',true).order('created_at',{ascending:false}).limit(1).then(r=>(r.data||[])[0]||null)
+  ])
+  const banner=$('obsDeadlineBanner')
+  if(deadline&&banner){
+    const dl=new Date(deadline.deadline_date)
+    const now=new Date()
+    const overdue=now>dl
+    banner.style.display=''
+    banner.innerHTML='<div class="card" style="padding:12px 16px;display:flex;justify-content:space-between;align-items:center;border-left:4px solid '+(overdue?'#EF4444':'#3B82F6')+'">'
+      +'<div><span style="font-weight:700;font-size:13px">'+(overdue?'Deadline passed':'Deadline')+': </span><span style="font-size:13px">'+dl.toLocaleDateString('en-IN',{day:'2-digit',month:'short',year:'numeric'})+' '+dl.toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'})+'</span></div>'
+      +'<button class="btn btn-ghost btn-sm" onclick="removeObsDeadline('+deadline.deadline_id+')">Remove</button></div>'
+  } else if(banner) banner.style.display='none'
+  const teacherMap=new Map()
+  maps.forEach(m=>{
+    if(cls&&m.class_id!==cls)return
+    const key=m.teacher_id
+    if(!teacherMap.has(key))teacherMap.set(key,{teacher_id:m.teacher_id,name:m.teachers?.full_name||'?',classes:new Map()})
+    const t=teacherMap.get(key)
+    const ck=m.class_id+'_'+m.section_id
+    if(!t.classes.has(ck))t.classes.set(ck,{class_id:m.class_id,section_id:m.section_id,className:(m.classes?.name||'?')+'-'+(m.class_sections?.name||''),subjects:new Set()})
+    t.classes.get(ck).subjects.add(m.subjects?.name||'?')
+  })
+  _obsProgressRaw=[...teacherMap.values()].map(t=>{
+    let totalStudents=0,totalDone=0
+    const classDetails=[...t.classes.values()].map(c=>{
+      const stuIds=[...new Set(allEnr.filter(e=>e.class_id===c.class_id&&e.section_id===c.section_id).map(e=>e.students?.student_id).filter(Boolean))]
+      const done=allObs.filter(o=>o.teacher_id===t.teacher_id&&o.class_id===c.class_id&&o.section_id===c.section_id).length
+      totalStudents+=stuIds.length;totalDone+=Math.min(done,stuIds.length)
+      return{...c,total:stuIds.length,done:Math.min(done,stuIds.length),subjects:[...c.subjects]}
+    })
+    const pct=totalStudents?Math.round(totalDone/totalStudents*100):0
+    const status=pct>=100?'complete':pct>0?'in_progress':'not_started'
+    return{...t,classDetails,totalStudents,totalDone,pct,status}
+  }).sort((a,b)=>a.pct-b.pct)
+  const done=_obsProgressRaw.filter(t=>t.status==='complete').length
+  const prog=_obsProgressRaw.filter(t=>t.status==='in_progress').length
+  const notS=_obsProgressRaw.filter(t=>t.status==='not_started').length
+  if($('obsStatTotal'))$('obsStatTotal').textContent=_obsProgressRaw.length
+  if($('obsStatDone'))$('obsStatDone').textContent=done
+  if($('obsStatProgress'))$('obsStatProgress').textContent=prog
+  if($('obsStatNotStarted'))$('obsStatNotStarted').textContent=notS
+  renderObsProgressTable(_obsProgressRaw)
+}
+function filterObsProgressRows(){
+  const q=($('obsProgSearch')?.value||'').toLowerCase()
+  renderObsProgressTable(_obsProgressRaw.filter(t=>!q||t.name.toLowerCase().includes(q)))
+}
+function renderObsProgressTable(teachers){
+  const el=$('obsProgressBody');if(!el)return
+  if(!teachers.length){emp(el,'No teachers with class assignments found.');return}
+  el.innerHTML='<div class="card"><div class="table-wrap"><table><thead><tr><th>Teacher</th><th>Classes</th><th>Progress</th><th>Status</th></tr></thead><tbody>'
+    +teachers.map(t=>{
+      const classCells=t.classDetails.map(c=>'<div style="font-size:11.5px;margin-bottom:3px"><span style="font-weight:600">'+esc(c.className)+'</span> <span style="color:var(--ink-faint)">('+esc(c.subjects.join(', '))+')</span> — <span style="font-weight:700;'+(c.done===c.total&&c.total?'color:#16A34A':'color:var(--ink)')+'">'+c.done+'/'+c.total+'</span></div>').join('')
+      const barColor=t.pct>=100?'#16A34A':t.pct>0?'#F59E0B':'#E5E7EB'
+      const badge=t.status==='complete'?'<span style="background:#DCFCE7;color:#16A34A;font-size:10px;font-weight:700;padding:3px 10px;border-radius:999px">Complete</span>'
+        :t.status==='in_progress'?'<span style="background:#FEF3C7;color:#D97706;font-size:10px;font-weight:700;padding:3px 10px;border-radius:999px">In Progress</span>'
+        :'<span style="background:#FEE2E2;color:#DC2626;font-size:10px;font-weight:700;padding:3px 10px;border-radius:999px">Not Started</span>'
+      return '<tr><td style="font-weight:700">'+esc(t.name)+'</td><td style="min-width:200px">'+classCells+'</td>'
+        +'<td style="min-width:160px"><div style="display:flex;align-items:center;gap:8px"><div style="flex:1;height:8px;background:#E5E7EB;border-radius:4px;overflow:hidden"><div style="width:'+t.pct+'%;height:100%;background:'+barColor+';border-radius:4px;transition:width .3s"></div></div><span style="font-size:12px;font-weight:700;min-width:36px;text-align:right">'+t.pct+'%</span></div>'
+        +'<div style="font-size:11px;color:var(--ink-faint);margin-top:2px">'+t.totalDone+'/'+t.totalStudents+' students</div></td>'
+        +'<td>'+badge+'</td></tr>'
+    }).join('')
+    +'</tbody></table></div></div>'
+}
+function openSetObsDeadline(){
+  openModal('Set Observation Deadline',
+    '<div class="field-grp"><label>Deadline Date & Time</label><input type="datetime-local" id="obsDeadlineInput" style="width:100%"></div>',
+    '<button class="btn btn-ghost" onclick="closeModal()">Cancel</button><button class="btn btn-primary" onclick="saveObsDeadline()">Set Deadline</button>')
+}
+async function saveObsDeadline(){
+  const val=$('obsDeadlineInput')?.value
+  if(!val){toast('Select a date and time','error');return}
+  await sb.from('observation_deadlines').update({is_active:false}).eq('session_id',SESS.session_id)
+  const{error}=await sb.from('observation_deadlines').insert({session_id:SESS.session_id,deadline_date:new Date(val).toISOString(),created_by:'admin'})
+  if(error){toast('Failed: '+error.message,'error');return}
+  toast('Deadline set','success');closeModal();loadObsProgress()
+}
+async function removeObsDeadline(id){
+  if(!confirm('Remove the observation deadline?'))return
+  await sb.from('observation_deadlines').update({is_active:false}).eq('deadline_id',id)
+  toast('Deadline removed','success');loadObsProgress()
 }
 
 </script>
