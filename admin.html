@@ -1011,11 +1011,6 @@ tbody tr:hover td{background:var(--lav-50)}
         <button class="tab-btn" onclick="switchTab('obsSubTab','progress',this);loadObsProgress()">Progress</button>
       </div>
       <div id="obsSubTab-student">
-        <div class="search-bar" style="margin-bottom:14px">
-          <div class="fg" style="max-width:160px"><label>Class</label><select id="obsClassFilter" onchange="loadObsSections();loadObsStudentView()"><option value="">All Classes</option></select></div>
-          <div class="fg" id="obsSectionFilter_fg" style="display:none;max-width:140px"><label>Section</label><select id="obsSectionFilter" onchange="loadObsStudentView()"><option value="">All sections</option></select></div>
-          <div class="fg" style="max-width:220px"><label>Search Student</label><input type="text" id="obsStudentSearch" placeholder="Name, father..." oninput="filterObsStudentCards()"></div>
-        </div>
         <div id="obsStudentBody"><div class="loading-row"><div class="spinner"></div></div></div>
       </div>
       <div id="obsSubTab-progress" style="display:none">
@@ -20084,12 +20079,11 @@ async function loadObservationsTab(){
   populateClassFilter('obsClassFilter')
   populateClassFilter('obsProgClassFilter')
   await loadObsToggleBanner()
-  loadObsStudentView()
+  loadObsClassGrid()
   if(!_obsRealtimeChan){
     _obsRealtimeChan=sb.channel('obs_rt').on('postgres_changes',{event:'*',schema:'public',table:'student_observations'},()=>{
       if($('page-observations')?.classList.contains('active')){
         if($('obsSubTab-progress')?.style.display!=='none')loadObsProgress()
-        if($('obsSubTab-student')?.style.display!=='none')loadObsStudentView()
       }
     }).subscribe()
   }
@@ -20137,70 +20131,142 @@ async function toggleObsProcess(activate){
   toast(activate?'Observations started':'Observations stopped','success')
   await loadObsToggleBanner();loadObsProgress()
 }
-function loadObsSections(){
-  const cls=$('obsClassFilter')?.value
-  const fg=$('obsSectionFilter_fg'),sel=$('obsSectionFilter')
-  if(!cls||!fg||!sel){if(fg)fg.style.display='none';return}
-  const secs=(ALL_SECTIONS||[]).filter(s=>s.class_id===cls)
-  if(secs.length<=1){fg.style.display='none';sel.innerHTML='<option value="">All sections</option>';return}
-  fg.style.display='';sel.innerHTML='<option value="">All sections</option>'+secs.map(s=>'<option value="'+s.section_id+'">'+esc(s.name)+'</option>').join('')
-}
-let _obsStudentRaw=[]
-async function loadObsStudentView(){
+let _obsViewLevel='classes',_obsClassMaps=null,_obsAllObs=null
+async function loadObsClassGrid(){
   const el=$('obsStudentBody');if(!el)return;ldg(el)
+  _obsViewLevel='classes'
   if(!SESS){emp(el,'No active session');return}
-  const cls=$('obsClassFilter')?.value||'',sec=$('obsSectionFilter')?.value||''
-  let eq=sb.from('student_enrollments').select('enrollment_id,roll_no,class_id,section_id,students(student_id,full_name,father_name),classes(name),class_sections(name)').eq('session_id',SESS.session_id).eq('status','active').eq('relieved',false).order('roll_no')
-  if(cls)eq=eq.eq('class_id',cls)
-  if(sec)eq=eq.eq('section_id',sec)
-  const{data:students}=await eq
+  const[enrRes,mapRes,obsRes]=await Promise.all([
+    sb.from('student_enrollments').select('enrollment_id,class_id,section_id,students(student_id)').eq('session_id',SESS.session_id).eq('status','active').eq('relieved',false),
+    sb.from('teacher_subject_class_map').select('teacher_id,class_id,section_id,subject_id,subjects(name),teachers(full_name)').eq('session_id',SESS.session_id),
+    sb.from('student_observations').select('student_id,teacher_id,class_id,section_id').eq('session_id',SESS.session_id)
+  ])
+  const enr=enrRes.data||[];_obsClassMaps=mapRes.data||[];_obsAllObs=obsRes.data||[]
+  const groups={}
+  enr.forEach(e=>{
+    const k=e.class_id+'|'+e.section_id
+    if(!groups[k])groups[k]={class_id:e.class_id,section_id:e.section_id,students:[]}
+    groups[k].students.push(e.students?.student_id)
+  })
+  const classInfo=(ALL_CLASSES||[]).reduce((m,c)=>{m[c.class_id]=c;return m},{})
+  const secInfo=(ALL_SECTIONS||[]).reduce((m,s)=>{m[s.section_id]=s;return m},{})
+  const sorted=Object.values(groups).sort((a,b)=>{
+    const ca=classInfo[a.class_id]?.display_order||0,cb=classInfo[b.class_id]?.display_order||0
+    return ca-cb||(secInfo[a.section_id]?.name||'').localeCompare(secInfo[b.section_id]?.name||'')
+  })
+  const colors=['#6366F1','#8B5CF6','#EC4899','#F43F5E','#F97316','#EAB308','#22C55E','#14B8A6','#06B6D4','#3B82F6','#A855F7','#D946EF']
+  el.innerHTML='<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:14px">'+sorted.map((g,i)=>{
+    const cn=classInfo[g.class_id]?.name||'?',sn=secInfo[g.section_id]?.name||''
+    const teachers=[...new Set((_obsClassMaps||[]).filter(m=>m.class_id===g.class_id&&m.section_id===g.section_id).map(m=>m.teacher_id))]
+    const totalExpected=g.students.length*teachers.length
+    const filled=(_obsAllObs||[]).filter(o=>o.class_id===g.class_id&&o.section_id===g.section_id).length
+    const pct=totalExpected?Math.round(filled/totalExpected*100):0
+    const col=colors[i%colors.length]
+    return '<div onclick="openObsClassFolder(\''+g.class_id+'\',\''+g.section_id+'\')" style="cursor:pointer;background:#fff;border:1.5px solid var(--line);border-radius:14px;padding:0;overflow:hidden;transition:transform .15s,box-shadow .15s" onmouseenter="this.style.transform=\'translateY(-3px)\';this.style.boxShadow=\'0 8px 25px rgba(0,0,0,.1)\'" onmouseleave="this.style.transform=\'none\';this.style.boxShadow=\'none\'">'
+      +'<div style="background:'+col+';padding:20px 16px 16px;position:relative">'
+      +'<svg viewBox="0 0 24 24" style="width:36px;height:36px;fill:rgba(255,255,255,.25);stroke:none"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>'
+      +'<div style="font-size:20px;font-weight:900;color:#fff;margin-top:8px">'+esc(cn)+(sn?'-'+esc(sn):'')+'</div>'
+      +'</div>'
+      +'<div style="padding:12px 16px 14px">'
+      +'<div style="display:flex;justify-content:space-between;font-size:11.5px;color:var(--ink-soft);margin-bottom:6px"><span>'+g.students.length+' students</span><span>'+teachers.length+' teachers</span></div>'
+      +'<div style="height:6px;background:#E5E7EB;border-radius:3px;overflow:hidden"><div style="width:'+pct+'%;height:100%;background:'+col+';border-radius:3px;transition:width .3s"></div></div>'
+      +'<div style="text-align:right;font-size:10.5px;font-weight:700;color:'+(pct>=100?'#16A34A':pct>0?'#D97706':'var(--ink-faint)')+';margin-top:4px">'+pct+'% done</div>'
+      +'</div></div>'
+  }).join('')+'</div>'
+}
+async function openObsClassFolder(classId,sectionId){
+  const el=$('obsStudentBody');if(!el)return;ldg(el)
+  _obsViewLevel='students'
+  const cn=(ALL_CLASSES||[]).find(c=>c.class_id===classId)?.name||'?'
+  const sn=(ALL_SECTIONS||[]).find(s=>s.section_id===sectionId)?.name||''
+  const{data:students}=await sb.from('student_enrollments').select('enrollment_id,roll_no,students(student_id,full_name,father_name,photo_url)').eq('session_id',SESS.session_id).eq('class_id',classId).eq('section_id',sectionId).eq('status','active').eq('relieved',false).order('roll_no')
   if(!students?.length){emp(el,'No students found.');return}
   const sids=students.map(s=>s.students?.student_id).filter(Boolean)
-  const{data:obs}=await sb.from('student_observations').select('*').eq('session_id',SESS.session_id).in('student_id',sids)
-  const{data:maps}=await sb.from('teacher_subject_class_map').select('teacher_id,class_id,section_id,subject_id,subjects(name),teachers(full_name)').eq('session_id',SESS.session_id)
-  _obsStudentRaw=students.map(s=>{
-    const sid=s.students?.student_id
-    const stuObs=(obs||[]).filter(o=>o.student_id===sid)
-    const classMaps=(maps||[]).filter(m=>m.class_id===s.class_id&&m.section_id===s.section_id)
-    const uniqueTeachers=[...new Map(classMaps.map(m=>[m.teacher_id,m])).values()]
-    const teacherObs=uniqueTeachers.map(t=>{
-      const o=stuObs.find(o=>o.teacher_id===t.teacher_id)
-      const subs=classMaps.filter(m=>m.teacher_id===t.teacher_id).map(m=>m.subjects?.name||'?')
-      return{teacher_id:t.teacher_id,name:t.teachers?.full_name||'?',subjects:[...new Set(subs)],observation:o?.observation||null,date:o?.updated_at||o?.created_at||null}
-    })
-    return{...s,sid,teacherObs}
+  const[obsRes,mapRes]=await Promise.all([
+    sb.from('student_observations').select('student_id,teacher_id').eq('session_id',SESS.session_id).in('student_id',sids),
+    sb.from('teacher_subject_class_map').select('teacher_id').eq('session_id',SESS.session_id).eq('class_id',classId).eq('section_id',sectionId)
+  ])
+  const obs=obsRes.data||[],totalTeachers=[...new Set((mapRes.data||[]).map(m=>m.teacher_id))].length
+  let h='<div style="margin-bottom:14px;display:flex;align-items:center;gap:10px">'
+    +'<button class="btn btn-ghost btn-sm" onclick="loadObsClassGrid()" style="font-size:13px">← All Classes</button>'
+    +'<span style="font-size:16px;font-weight:800">'+esc(cn)+(sn?'-'+esc(sn):'')+'</span>'
+    +'<span style="font-size:12px;color:var(--ink-soft)">'+students.length+' students</span></div>'
+  h+='<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px">'
+  students.forEach(s=>{
+    const sid=s.students?.student_id||''
+    const filled=obs.filter(o=>o.student_id===sid).length
+    const pct=totalTeachers?Math.round(filled/totalTeachers*100):0
+    const statusCol=pct>=100?'#16A34A':pct>0?'#D97706':'#9CA3AF'
+    const photo=s.students?.photo_url
+    const initials=(s.students?.full_name||'?').split(' ').map(w=>w[0]).join('').substring(0,2).toUpperCase()
+    h+='<div onclick="openObsStudentFile(\''+esc(sid)+'\',\''+classId+'\',\''+sectionId+'\')" style="cursor:pointer;background:#fff;border:1.5px solid var(--line);border-radius:12px;padding:16px;transition:transform .15s,box-shadow .15s;display:flex;align-items:center;gap:12px" onmouseenter="this.style.transform=\'translateY(-2px)\';this.style.boxShadow=\'0 6px 20px rgba(0,0,0,.08)\'" onmouseleave="this.style.transform=\'none\';this.style.boxShadow=\'none\'">'
+    if(photo){
+      h+='<img src="'+esc(photo)+'" style="width:42px;height:42px;border-radius:10px;object-fit:cover;flex-shrink:0">'
+    } else {
+      h+='<div style="width:42px;height:42px;border-radius:10px;background:linear-gradient(135deg,#6366F1,#8B5CF6);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:14px;flex-shrink:0">'+initials+'</div>'
+    }
+    h+='<div style="flex:1;min-width:0">'
+      +'<div style="font-weight:700;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+esc(s.students?.full_name||'?')+'</div>'
+      +'<div style="font-size:11px;color:var(--ink-soft)">Roll '+esc(String(s.roll_no||'—'))+'</div>'
+      +'<div style="height:4px;background:#E5E7EB;border-radius:2px;margin-top:6px;overflow:hidden"><div style="width:'+pct+'%;height:100%;background:'+statusCol+';border-radius:2px"></div></div>'
+      +'<div style="font-size:9.5px;color:'+statusCol+';font-weight:700;margin-top:2px">'+filled+'/'+totalTeachers+'</div>'
+      +'</div></div>'
   })
-  renderObsStudentCards(_obsStudentRaw)
+  h+='</div>'
+  el.innerHTML=h
 }
-function filterObsStudentCards(){
-  const q=($('obsStudentSearch')?.value||'').toLowerCase()
-  renderObsStudentCards(_obsStudentRaw.filter(s=>!q||s.students?.full_name?.toLowerCase().includes(q)||s.students?.father_name?.toLowerCase().includes(q)))
-}
-function renderObsStudentCards(students){
-  const el=$('obsStudentBody');if(!el)return
-  if(!students.length){emp(el,'No students found.');return}
-  el.innerHTML=students.map(s=>{
-    const cls=esc((s.classes?.name||'?')+'-'+(s.class_sections?.name||''))
-    const filled=s.teacherObs.filter(t=>t.observation).length
-    const total=s.teacherObs.length
-    let cards=s.teacherObs.map(t=>{
+async function openObsStudentFile(studentId,classId,sectionId){
+  const el=$('obsStudentBody');if(!el)return;ldg(el)
+  _obsViewLevel='file'
+  const cn=(ALL_CLASSES||[]).find(c=>c.class_id===classId)?.name||'?'
+  const sn=(ALL_SECTIONS||[]).find(s=>s.section_id===sectionId)?.name||''
+  const[stuRes,obsRes,mapRes]=await Promise.all([
+    sb.from('students').select('student_id,full_name,father_name,photo_url').eq('student_id',studentId).single(),
+    sb.from('student_observations').select('*').eq('session_id',SESS.session_id).eq('student_id',studentId),
+    sb.from('teacher_subject_class_map').select('teacher_id,subject_id,subjects(name),teachers(full_name)').eq('session_id',SESS.session_id).eq('class_id',classId).eq('section_id',sectionId)
+  ])
+  const stu=stuRes.data,obs=obsRes.data||[],maps=mapRes.data||[]
+  const uniqueTeachers=[...new Map(maps.map(m=>[m.teacher_id,m])).values()]
+  const teacherObs=uniqueTeachers.map(t=>{
+    const o=obs.find(o=>o.teacher_id===t.teacher_id)
+    const subs=[...new Set(maps.filter(m=>m.teacher_id===t.teacher_id).map(m=>m.subjects?.name||'?'))]
+    return{name:t.teachers?.full_name||'?',subjects:subs,observation:o?.observation||null,date:o?.updated_at||o?.created_at||null}
+  })
+  const photo=stu?.photo_url
+  const initials=(stu?.full_name||'?').split(' ').map(w=>w[0]).join('').substring(0,2).toUpperCase()
+  let h='<div style="margin-bottom:14px;display:flex;align-items:center;gap:10px">'
+    +'<button class="btn btn-ghost btn-sm" onclick="openObsClassFolder(\''+classId+'\',\''+sectionId+'\')" style="font-size:13px">← '+esc(cn)+(sn?'-'+esc(sn):'')+'</button></div>'
+  h+='<div style="background:#fff;border:1.5px solid var(--line);border-radius:16px;overflow:hidden;max-width:700px">'
+  h+='<div style="background:linear-gradient(135deg,#6366F1,#8B5CF6);padding:24px 28px;display:flex;align-items:center;gap:16px">'
+  if(photo){
+    h+='<img src="'+esc(photo)+'" style="width:60px;height:60px;border-radius:14px;object-fit:cover;border:3px solid rgba(255,255,255,.3)">'
+  } else {
+    h+='<div style="width:60px;height:60px;border-radius:14px;background:rgba(255,255,255,.2);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:900;font-size:22px;border:3px solid rgba(255,255,255,.3)">'+initials+'</div>'
+  }
+  h+='<div><div style="font-size:20px;font-weight:900;color:#fff">'+esc(stu?.full_name||'?')+'</div>'
+    +'<div style="font-size:13px;color:rgba(255,255,255,.75);margin-top:2px">'+esc(cn)+(sn?'-'+esc(sn):'')+' · s/o '+esc(stu?.father_name||'—')+'</div></div></div>'
+  h+='<div style="padding:20px 28px">'
+  if(!teacherObs.length){
+    h+='<div style="text-align:center;padding:30px;color:var(--ink-faint)">No subject teachers assigned for this class.</div>'
+  } else {
+    teacherObs.forEach(t=>{
+      const hasSub=t.subjects.length>0
+      h+='<div style="margin-bottom:16px;border-left:3px solid '+(t.observation?'#6366F1':'#D1D5DB')+';padding-left:16px">'
+        +'<div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:4px">'
+        +'<div><span style="font-weight:800;font-size:13.5px;color:var(--ink)">'+esc(t.subjects.join(' · '))+'</span></div>'
+        +(t.observation?'<span style="font-size:10px;font-weight:700;padding:2px 8px;border-radius:999px;background:#DCFCE7;color:#16A34A">Done</span>':'<span style="font-size:10px;font-weight:700;padding:2px 8px;border-radius:999px;background:#FEF3C7;color:#92400E">Pending</span>')
+        +'</div>'
+        +'<div style="font-size:11.5px;color:var(--ink-soft);margin-bottom:6px">by '+esc(t.name)+(t.date?' · '+new Date(t.date).toLocaleDateString('en-IN',{day:'2-digit',month:'short',year:'numeric'}):' ')+'</div>'
       if(t.observation){
-        const dt=t.date?new Date(t.date).toLocaleDateString('en-IN',{day:'2-digit',month:'short'}):'—'
-        return '<div style="background:var(--lav-50);border:1px solid var(--line);border-radius:8px;padding:10px 14px;margin-bottom:8px">'
-          +'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px"><span style="font-weight:700;font-size:12.5px">'+esc(t.name)+'</span><span style="font-size:10.5px;color:var(--ink-faint)">'+dt+'</span></div>'
-          +'<div style="font-size:10.5px;color:var(--ink-soft);margin-bottom:4px">'+esc(t.subjects.join(', '))+'</div>'
-          +'<div style="font-size:13px;line-height:1.5">'+esc(t.observation)+'</div></div>'
+        h+='<div style="font-size:13.5px;line-height:1.7;color:var(--ink);background:var(--lav-50);border-radius:8px;padding:12px 14px">'+esc(t.observation)+'</div>'
+      } else {
+        h+='<div style="font-size:12.5px;color:var(--ink-faint);font-style:italic">No observation written yet.</div>'
       }
-      return '<div style="background:#FEF3C7;border:1px solid #FBBF24;border-radius:8px;padding:8px 14px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center">'
-        +'<span style="font-weight:600;font-size:12.5px">'+esc(t.name)+' <span style="font-weight:400;color:var(--ink-soft);font-size:11px">('+esc(t.subjects.join(', '))+')</span></span>'
-        +'<span style="font-size:10.5px;color:#92400E;font-weight:600">Pending</span></div>'
-    }).join('')
-    if(!s.teacherObs.length)cards='<div style="font-size:12.5px;color:var(--ink-faint)">No subject teachers assigned for this class.</div>'
-    return '<div class="card" style="margin-bottom:12px;padding:16px"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">'
-      +'<div><span style="font-weight:800;font-size:14px">'+esc(s.students?.full_name||'?')+'</span><span style="font-size:12px;color:var(--ink-soft);margin-left:8px">'+cls+' · Roll '+esc(String(s.roll_no||'—'))+'</span></div>'
-      +'<div style="font-size:11.5px;font-weight:700;'+(filled===total&&total?'color:#16A34A':'color:#D97706')+'">'+filled+'/'+total+' observations</div>'
-      +'</div>'+cards+'</div>'
-  }).join('')
+      h+='</div>'
+    })
+  }
+  h+='</div></div>'
+  el.innerHTML=h
 }
 
 let _obsProgressRaw=[]
