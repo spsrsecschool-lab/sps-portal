@@ -4310,8 +4310,9 @@ async function renderRevenue(){
     totalPrevExpected+=(stu.prevBalance||0)
   })
 
-  // Collected per month (from allocations)
-  const payFiltered=classFilter?payments.filter(p=>stuFiltered.some(s=>s.enrollment_id===p.enrollment_id)):payments
+  // Collected per month (from allocations) — always filter to active students
+  const activeEids=new Set(stuFiltered.map(s=>s.enrollment_id))
+  const payFiltered=payments.filter(p=>activeEids.has(p.enrollment_id))
   payFiltered.forEach(p=>{
     if(TUITION_HEADS.includes(p.month)){
       if(monthData[p.month])monthData[p.month].collected+=p.total
@@ -4633,7 +4634,7 @@ function renderRevCashflow(stuFiltered,payFiltered,calMonthCollected,grandExpect
     if(i<=currentIdx){pastMonths++;pastTotal+=(calMonthCollected[m]||0)}
   })
   const avgMonthlyCollection=pastMonths>0?pastTotal/pastMonths:0
-  const outstanding=grandExpected-grandCollected-((extraTotals.examWv||0)+(extraTotals.miscWv||0))
+  const outstanding=grandExpected-grandCollected
 
   // Build table
   let cumActual=0,cumIdeal=0,cumProjected=0
