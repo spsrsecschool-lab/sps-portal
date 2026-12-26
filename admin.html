@@ -1007,7 +1007,7 @@ tbody tr:hover td{background:var(--lav-50)}
       <div class="page-head"><div><h2>Student Observations</h2><p>View observations and monitor teacher progress</p></div></div>
       <div id="obsToggleBanner" style="margin-bottom:14px"></div>
       <div class="tab-row" style="margin-bottom:14px">
-        <button class="tab-btn active" onclick="switchTab('obsSubTab','student',this);loadObsStudentView()">Student View</button>
+        <button class="tab-btn active" onclick="switchTab('obsSubTab','student',this);loadObsClassGrid()">Student View</button>
         <button class="tab-btn" onclick="switchTab('obsSubTab','progress',this);loadObsProgress()">Progress</button>
       </div>
       <div id="obsSubTab-student">
@@ -20076,8 +20076,8 @@ async function deleteNotice(id){
 // ═══════════════════════════════════════════════════════════════
 let _obsAllData=null, _obsRealtimeChan=null, _obsIsActive=false
 async function loadObservationsTab(){
-  populateClassFilter('obsClassFilter')
-  populateClassFilter('obsProgClassFilter')
+  const pcf=$('obsProgClassFilter')
+  if(pcf){pcf.innerHTML='<option value="">All Classes</option>'+(ALL_CLASSES||[]).map(c=>'<option value="'+c.class_id+'">'+esc(c.name)+'</option>').join('')}
   await loadObsToggleBanner()
   loadObsClassGrid()
   if(!_obsRealtimeChan){
@@ -20136,12 +20136,14 @@ async function loadObsClassGrid(){
   const el=$('obsStudentBody');if(!el)return;ldg(el)
   _obsViewLevel='classes'
   if(!SESS){emp(el,'No active session');return}
-  const[enrRes,mapRes,obsRes]=await Promise.all([
+  const[enrRes,mapRes,obsRes,secRes]=await Promise.all([
     sb.from('student_enrollments').select('enrollment_id,class_id,section_id,students(student_id)').eq('session_id',SESS.session_id).eq('status','active').eq('relieved',false),
     sb.from('teacher_subject_class_map').select('teacher_id,class_id,section_id,subject_id,subjects(name),teachers(full_name)').eq('session_id',SESS.session_id),
-    sb.from('student_observations').select('student_id,teacher_id,class_id,section_id').eq('session_id',SESS.session_id)
+    sb.from('student_observations').select('student_id,teacher_id,class_id,section_id').eq('session_id',SESS.session_id),
+    sb.from('class_sections').select('section_id,name').eq('session_id',SESS.session_id).eq('is_active',true)
   ])
   const enr=enrRes.data||[];_obsClassMaps=mapRes.data||[];_obsAllObs=obsRes.data||[]
+  const sections=secRes.data||[]
   const groups={}
   enr.forEach(e=>{
     const k=e.class_id+'|'+e.section_id
@@ -20149,7 +20151,7 @@ async function loadObsClassGrid(){
     groups[k].students.push(e.students?.student_id)
   })
   const classInfo=(ALL_CLASSES||[]).reduce((m,c)=>{m[c.class_id]=c;return m},{})
-  const secInfo=(ALL_SECTIONS||[]).reduce((m,s)=>{m[s.section_id]=s;return m},{})
+  const secInfo=sections.reduce((m,s)=>{m[s.section_id]=s;return m},{})
   const sorted=Object.values(groups).sort((a,b)=>{
     const ca=classInfo[a.class_id]?.display_order||0,cb=classInfo[b.class_id]?.display_order||0
     return ca-cb||(secInfo[a.section_id]?.name||'').localeCompare(secInfo[b.section_id]?.name||'')
