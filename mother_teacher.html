@@ -631,7 +631,6 @@ tbody tr:nth-child(n+4){animation-delay:.08s}
       <div class="tab-row" style="margin-bottom:12px">
         <button class="tab-btn active" onclick="switchMcTab('list',this)">Students</button>
         <button class="tab-btn" onclick="switchMcTab('notes',this);loadCtNotes()">Notes & Affidavit</button>
-        <button class="tab-btn" onclick="switchMcTab('observations',this);loadMtObservations()">Observations</button>
       </div>
       <div id="mcTab-list">
       <div class="card" style="margin-bottom:16px">
@@ -650,15 +649,6 @@ tbody tr:nth-child(n+4){animation-delay:.08s}
       </div>
       <div id="mcTab-notes" style="display:none">
         <div id="ctNotesBody"><div class="loading-row"><div class="spinner"></div></div></div>
-      </div>
-      <div id="mcTab-observations" style="display:none">
-        <div id="mtObsDeadlineInfo" style="display:none;margin-bottom:14px"></div>
-        <div id="mtObsProgressBar" style="display:none;margin-bottom:14px"></div>
-        <div class="search-bar" style="margin-bottom:14px">
-          <div class="fg" style="max-width:220px"><label>Search</label><input id="mtObsSearch" placeholder="Name or roll…" oninput="filterMtObservations()"></div>
-          <button class="btn btn-primary btn-sm" onclick="mtObsSaveAll()" style="white-space:nowrap">Save All</button>
-        </div>
-        <div id="mtObsBody"><div class="loading-row"><div class="spinner"></div></div></div>
       </div>
     </div>
 
@@ -817,6 +807,10 @@ tbody tr:nth-child(n+4){animation-delay:.08s}
             <div class="ic" style="background:linear-gradient(135deg,#7C5CBF,#5E3FA0)"><svg viewBox="0 0 24 24"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></div>
             <h4>View Marks</h4><p>Review the full uploaded marks sheet with totals &amp; attendance</p>
           </div>
+          <div class="menu-card" onclick="openMkSub('mk-obs')">
+            <div class="ic" style="background:linear-gradient(135deg,#10B981,#059669)"><svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg></div>
+            <h4>Observations</h4><p>Write observations for students in your class</p>
+          </div>
         </div>
       </div>
 
@@ -866,6 +860,19 @@ tbody tr:nth-child(n+4){animation-delay:.08s}
           <div class="form-row" style="margin-bottom:0"><div class="fg"><label>Assessment</label><select id="mkv_assess" onchange="loadViewMarks()"><option value="">Select assessment</option></select></div></div>
         </div>
         <div id="mkViewWrap"></div>
+      </div>
+
+      <!-- OBSERVATIONS -->
+      <div id="mk-obs" style="display:none">
+        <button class="back-btn" onclick="openMkSub('mk-menu')">&#8592; Back</button>
+        <div class="page-head"><div><h2>Observations</h2><p>Write observations for all students in your class</p></div></div>
+        <div id="mtObsDeadlineInfo" style="display:none;margin-bottom:14px"></div>
+        <div class="card" style="margin-bottom:18px"><div class="form-row" style="margin-bottom:0;align-items:flex-end">
+          <div class="field-grp"><label>Search</label><input id="mtObsSearch" placeholder="Name or roll…" oninput="filterMtObservations()"></div>
+          <button class="btn btn-primary btn-sm" id="mtObsSaveAllBtn" onclick="mtObsSaveAll()" style="display:none;white-space:nowrap">Save All</button>
+        </div></div>
+        <div id="mtObsProgressBar" style="display:none;margin-bottom:14px"></div>
+        <div id="mtObsBody"><div class="loading-row"><div class="spinner"></div></div></div>
       </div>
     </div>
 
@@ -3966,11 +3973,12 @@ async function loadMarksSection(){
 }
 
 function openMkSub(id){
-  ['mk-menu','mk-entry','mk-perf','mk-test','mk-critical','mk-view'].forEach(s=>{const el=$(s);if(el)el.style.display='none'})
+  ['mk-menu','mk-entry','mk-perf','mk-test','mk-critical','mk-view','mk-obs'].forEach(s=>{const el=$(s);if(el)el.style.display='none'})
   const el=$(id);if(el)el.style.display='block'
   if(id==='mk-test')loadMkTests()
   if(id==='mk-critical')loadCriticalStudents()
   if(id==='mk-view')populateViewAssessDropdown()
+  if(id==='mk-obs')loadMtObservations()
 }
 
 async function loadCriticalStudents(){
@@ -5143,12 +5151,15 @@ async function loadMtObservations(){
   const obsMap={};existingObs.forEach(o=>{obsMap[o.student_id]=o})
   _mtObsRaw=students.map(s=>({...s,obs:obsMap[s.students?.student_id]||null}))
   const dlEl=$('mtObsDeadlineInfo')
+  const saveBtn=$('mtObsSaveAllBtn')
   if(!_mtObsActive&&dlEl){
     dlEl.style.display='';dlEl.innerHTML='<div class="card" style="padding:10px 16px;border-left:4px solid #9CA3AF;background:#F9FAFB"><span style="font-weight:700;font-size:12.5px;color:var(--ink-soft)">Observations are currently closed by admin.</span></div>'
+    if(saveBtn)saveBtn.style.display='none'
   } else if(deadline&&dlEl){
     const dl=new Date(deadline.deadline_date),now=new Date(),overdue=now>dl
     dlEl.style.display='';dlEl.innerHTML='<div class="card" style="padding:10px 16px;border-left:4px solid '+(overdue?'#EF4444':'#3B82F6')+'"><span style="font-weight:700;font-size:12.5px">'+(overdue?'Deadline passed':'Deadline')+': </span><span style="font-size:12.5px">'+dl.toLocaleDateString('en-IN',{day:'2-digit',month:'short',year:'numeric'})+' '+dl.toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'})+'</span></div>'
-  } else if(dlEl) dlEl.style.display='none'
+    if(saveBtn)saveBtn.style.display=''
+  } else if(dlEl){dlEl.style.display='none';if(saveBtn)saveBtn.style.display=''}
   renderMtObs(_mtObsRaw)
 }
 function filterMtObservations(){
