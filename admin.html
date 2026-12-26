@@ -744,6 +744,7 @@ tbody tr:hover td{background:var(--lav-50)}
     <div class="sb-item" onclick="goTo('messages',this)"><svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Messages<span class="bc" id="msgBadge" style="display:none">0</span></div>
     <div class="sb-item" onclick="goTo('requests',this)"><svg viewBox="0 0 24 24" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>Requests<span class="bc" id="reqBadge" style="display:none">0</span></div>
     <div class="sb-item" onclick="goTo('activitylog',this)"><svg viewBox="0 0 24 24" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>Activity Log</div>
+    <div class="sb-item" onclick="goTo('students',this);setTimeout(()=>{const btn=document.querySelector('[onclick*=\x22reminders\x22].tab-btn');if(btn)btn.click()},50)"><svg viewBox="0 0 24 24" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>Reminders<span class="bc" id="remBadge" style="display:none">0</span></div>
     <div class="sb-item" onclick="goTo('notices',this)"><svg viewBox="0 0 24 24"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>Notices &amp; Circulars</div>
 
     <div class="sb-label">People</div>
@@ -914,6 +915,7 @@ tbody tr:hover td{background:var(--lav-50)}
         <button class="tab-btn" onclick="switchTab('stuTab','flags',this);loadFlagLog()">Profile Flags</button>
         <button class="tab-btn" onclick="switchTab('stuTab','notes',this);loadStudentNotes()">Notes</button>
         <button class="tab-btn" onclick="switchTab('stuTab','affidavit',this);loadAffidavitTab()">Affidavit</button>
+        <button class="tab-btn" onclick="switchTab('stuTab','reminders',this);loadReminders()">Reminders</button>
       </div>
       <div id="stuTab-list">
       <div class="search-bar">
@@ -966,6 +968,22 @@ tbody tr:hover td{background:var(--lav-50)}
         </div>
         <div id="notesCount" style="font-size:12.5px;color:var(--ink-soft);font-weight:600;margin-bottom:10px"></div>
         <div id="notesBody"><div class="loading-row"><div class="spinner"></div></div></div>
+      </div>
+      <div id="stuTab-reminders" style="display:none">
+        <div class="search-bar" style="margin-bottom:14px">
+          <div class="fg" style="max-width:160px"><label>Class</label><select id="remClassFilter" onchange="loadRemSections();loadReminders()"><option value="">All Classes</option></select></div>
+          <div class="fg" id="remSectionFilter_fg" style="display:none;max-width:140px"><label>Section</label><select id="remSectionFilter" onchange="loadReminders()"><option value="">All sections</option></select></div>
+          <div class="fg" style="max-width:220px"><label>Search</label><input type="text" id="remSearch" placeholder="Name, remark..." oninput="filterRemCards()"></div>
+          <div class="fg" style="max-width:160px"><label>Status</label><select id="remStatusFilter" onchange="loadReminders()"><option value="pending">Pending</option><option value="">All</option><option value="overdue">Overdue</option><option value="resolved">Resolved</option></select></div>
+          <button class="btn btn-primary btn-sm" onclick="openAddReminder()" style="align-self:flex-end">+ Add Reminder</button>
+        </div>
+        <div id="remStats" style="display:flex;gap:10px;margin-bottom:16px;flex-wrap:wrap">
+          <div class="card" style="flex:1;min-width:120px;padding:14px;text-align:center"><div id="remStatTotal" style="font-size:22px;font-weight:800;color:var(--ink)">—</div><div style="font-size:11px;color:var(--ink-soft);margin-top:3px">Total</div></div>
+          <div class="card" style="flex:1;min-width:120px;padding:14px;text-align:center"><div id="remStatOverdue" style="font-size:22px;font-weight:800;color:#EF4444">—</div><div style="font-size:11px;color:var(--ink-soft);margin-top:3px">Overdue</div></div>
+          <div class="card" style="flex:1;min-width:120px;padding:14px;text-align:center"><div id="remStatUpcoming" style="font-size:22px;font-weight:800;color:#F59E0B">—</div><div style="font-size:11px;color:var(--ink-soft);margin-top:3px">Upcoming</div></div>
+          <div class="card" style="flex:1;min-width:120px;padding:14px;text-align:center"><div id="remStatResolved" style="font-size:22px;font-weight:800;color:#22C55E">—</div><div style="font-size:11px;color:var(--ink-soft);margin-top:3px">Resolved</div></div>
+        </div>
+        <div id="remBody"><div class="loading-row"><div class="spinner"></div></div></div>
       </div>
       <div id="stuTab-affidavit" style="display:none">
         <div class="search-bar" style="margin-bottom:14px">
@@ -2650,6 +2668,7 @@ tbody tr:hover td{background:var(--lav-50)}
       <button class="btn btn-ghost btn-sm" id="pm_remove_photo_btn" style="display:none;border-color:var(--warn);color:var(--warn-dark)" onclick="removeStudentPhoto()">Remove Photo</button>
       <button class="btn btn-ghost btn-sm" onclick="openUploadDocModal()">Upload Document</button>
       <button class="btn btn-ghost btn-sm" id="pm_flag_btn" style="border-color:#EF4444;color:#DC2626" onclick="openFlagModal()">Flag Profile</button>
+      <button class="btn btn-ghost btn-sm" style="border-color:#F59E0B;color:#B45309" onclick="openAddReminder(_profileStudentId,_profileEnrollId)">Add Reminder</button>
     </div>
    </div>
   </div>
@@ -2814,7 +2833,7 @@ function rerenderAdminMessages(){
 }
 
 SPS.ready().then(async()=>{
-  await loadGlobals(); await loadStreamSectionMap(); renderDashboard(); populateCalMonths(); checkPendingRequests()
+  await loadGlobals(); await loadStreamSectionMap(); renderDashboard(); populateCalMonths(); checkPendingRequests(); checkOverdueReminders()
   // Header clock
   function tickClock(){
     const n=new Date();const hc=$('headerClock');if(hc)hc.textContent=n.toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:true}).toUpperCase()
@@ -5241,6 +5260,142 @@ function filterAffCards(){
   const q=($('affSearch')?.value||'').toLowerCase().trim()
   document.querySelectorAll('.aff-card').forEach(c=>{c.style.display=(!q||c.dataset.search.includes(q))?'':'none'})
 }
+// ═══════════ REMINDERS TAB ═══════════
+async function checkOverdueReminders(){
+  const today=new Date().toISOString().slice(0,10)
+  const{count}=await sb.from('reminders').select('*',{count:'exact',head:true}).eq('session_id',SESS?.session_id||'').eq('status','pending').lte('promise_date',today)
+  const badge=$('remBadge')
+  if(badge){if(count>0){badge.textContent=count;badge.style.display=''}else{badge.style.display='none'}}
+}
+let _reminders=[]
+function populateRemClassFilter(){
+  const sel=$('remClassFilter');if(!sel||sel.options.length>1)return
+  ;(ALL_CLASSES||[]).filter(c=>c.is_active).forEach(c=>{const o=document.createElement('option');o.value=c.class_id;o.textContent=c.name;sel.appendChild(o)})
+}
+async function loadRemSections(){
+  const cid=$('remClassFilter')?.value
+  const sel=$('remSectionFilter'),fg=$('remSectionFilter_fg')
+  if(!sel||!fg)return
+  if(!cid){fg.style.display='none';sel.innerHTML='<option value="">All sections</option>';return}
+  fg.style.display='';sel.innerHTML='<option value="">All sections</option>'
+  const{data}=await sb.from('class_sections').select('section_id,name').eq('class_id',cid).eq('session_id',SESS?.session_id||'').eq('is_active',true).order('name')
+  ;(data||[]).forEach(s=>{const o=document.createElement('option');o.value=s.section_id;o.textContent=s.name;sel.appendChild(o)})
+}
+async function loadReminders(){
+  populateRemClassFilter()
+  const statusF=$('remStatusFilter')?.value||'pending'
+  let q=sb.from('reminders').select('*,student_enrollments!inner(enrollment_id,roll_no,class_id,section_id,students!inner(student_id,full_name,father_name,phone,family_code),classes(name),class_sections(name))').eq('session_id',SESS?.session_id||'').order('promise_date',{ascending:true})
+  if(statusF==='overdue')q=q.eq('status','pending').lt('promise_date',new Date().toISOString().slice(0,10))
+  else if(statusF==='pending')q=q.eq('status','pending')
+  else if(statusF==='resolved')q=q.eq('status','resolved')
+  const cid=$('remClassFilter')?.value
+  if(cid)q=q.eq('student_enrollments.class_id',cid)
+  const secId=$('remSectionFilter')?.value
+  if(secId)q=q.eq('student_enrollments.section_id',secId)
+  const{data,error}=await q
+  if(error){toast('Failed to load reminders: '+error.message,'error');return}
+  _reminders=data||[]
+  renderReminders()
+}
+function renderReminders(){
+  const today=new Date().toISOString().slice(0,10)
+  const search=($('remSearch')?.value||'').toLowerCase()
+  let list=_reminders
+  if(search)list=list.filter(r=>{
+    const s=r.student_enrollments?.students
+    return (s?.full_name||'').toLowerCase().includes(search)||(s?.father_name||'').toLowerCase().includes(search)||(r.remark||'').toLowerCase().includes(search)
+  })
+  const overdue=list.filter(r=>r.status==='pending'&&r.promise_date<today)
+  const upcoming=list.filter(r=>r.status==='pending'&&r.promise_date>=today)
+  const resolved=list.filter(r=>r.status==='resolved')
+  $('remStatTotal').textContent=list.length
+  $('remStatOverdue').textContent=overdue.length
+  $('remStatUpcoming').textContent=upcoming.length
+  $('remStatResolved').textContent=resolved.length
+  if(!list.length){$('remBody').innerHTML='<div class="card" style="text-align:center;padding:40px;color:var(--ink-faint)">No reminders found</div>';return}
+  let h='<div class="card"><div class="table-wrap"><table><thead><tr><th>Student</th><th>Class</th><th>Phone</th><th>Promise Date</th><th>Remark</th><th>Added By</th><th>Status</th><th></th></tr></thead><tbody>'
+  list.forEach(r=>{
+    const en=r.student_enrollments
+    const s=en?.students
+    const isOverdue=r.status==='pending'&&r.promise_date<today
+    const statusBadge=r.status==='resolved'
+      ?'<span style="background:#DCFCE7;color:#166534;font-size:11px;font-weight:700;padding:2px 8px;border-radius:4px">Resolved</span>'
+      :isOverdue
+        ?'<span style="background:#FEE2E2;color:#991B1B;font-size:11px;font-weight:700;padding:2px 8px;border-radius:4px">Overdue</span>'
+        :'<span style="background:#FEF3C7;color:#92400E;font-size:11px;font-weight:700;padding:2px 8px;border-radius:4px">Upcoming</span>'
+    const actions=r.status==='pending'
+      ?'<button class="btn btn-soft btn-xs" onclick="resolveReminder('+r.reminder_id+')">Resolve</button> <button class="btn btn-soft btn-xs" style="color:#EF4444" onclick="deleteReminder('+r.reminder_id+')">Delete</button>'
+      :'<span style="font-size:11px;color:var(--ink-faint)">'+fmtDT(r.resolved_at)+(r.resolved_by?' · '+esc(r.resolved_by):'')+'</span>'
+    h+='<tr style="'+(isOverdue?'background:#FEF2F2':'')+'"><td><a href="#" onclick="event.preventDefault();openProfile(\''+esc(en.enrollment_id)+'\')" style="color:var(--indigo);font-weight:700;text-decoration:none">'+esc(s?.full_name||'—')+'</a><div style="font-size:11px;color:var(--ink-faint)">'+esc(s?.father_name||'')+'</div></td><td>'+esc((en.classes?.name||''))+'-'+esc(en.class_sections?.name||'')+'</td><td>'+esc(s?.phone||'—')+'</td><td style="font-weight:700;white-space:nowrap'+(isOverdue?';color:#DC2626':'')+'">'+fmtD(r.promise_date)+'</td><td style="max-width:260px">'+esc(r.remark||'—')+'</td><td style="font-size:12px">'+esc(r.added_by||'—')+'<div style="font-size:10px;color:var(--ink-faint)">'+fmtD(r.created_at?.slice(0,10))+'</div></td><td>'+statusBadge+'</td><td>'+actions+'</td></tr>'
+  })
+  h+='</tbody></table></div></div>'
+  $('remBody').innerHTML=h
+}
+function filterRemCards(){renderReminders()}
+function openAddReminder(prefillSid,prefillEid){
+  const title='Add Reminder'
+  let body='<div style="display:flex;flex-direction:column;gap:14px">'
+  if(prefillSid&&prefillEid){
+    body+='<input type="hidden" id="rem_eid" value="'+esc(prefillEid)+'">'
+    body+='<input type="hidden" id="rem_sid" value="'+esc(prefillSid)+'">'
+  }else{
+    body+='<div class="fg"><label>Search Student *</label><input type="text" id="rem_stu_search" placeholder="Type name or father name..." oninput="remSearchStudents(this.value)"></div>'
+    body+='<div id="rem_stu_results" style="max-height:160px;overflow-y:auto;border:1px solid var(--line);border-radius:8px;display:none"></div>'
+    body+='<input type="hidden" id="rem_eid" value=""><input type="hidden" id="rem_sid" value="">'
+    body+='<div id="rem_stu_selected" style="display:none;padding:8px 12px;background:var(--lav-100);border-radius:8px;font-size:13px;font-weight:600"></div>'
+  }
+  body+='<div class="fg"><label>Promise Date *</label><input type="date" id="rem_date" required></div>'
+  body+='<div class="fg"><label>Remark</label><textarea id="rem_remark" rows="3" placeholder="e.g. Parent said will pay by 10th, need documents, call regarding attendance..." style="width:100%;font-size:13px;padding:10px;border:1.5px solid var(--line);border-radius:var(--radius-sm);resize:vertical;font-family:inherit"></textarea></div>'
+  body+='</div>'
+  openModal(title,body,'<button class="btn btn-dark" onclick="saveReminder()">Save Reminder</button>')
+}
+let _remSearchDebounce=null
+async function remSearchStudents(q){
+  clearTimeout(_remSearchDebounce)
+  if(!q||q.length<2){$('rem_stu_results').style.display='none';return}
+  _remSearchDebounce=setTimeout(async()=>{
+    const{data}=await sb.from('student_enrollments').select('enrollment_id,roll_no,students!inner(student_id,full_name,father_name,phone),classes(name),class_sections(name)').eq('session_id',SESS?.session_id||'').eq('status','active').eq('relieved',false).or('full_name.ilike.%'+q+'%,father_name.ilike.%'+q+'%',{foreignTable:'students'}).limit(15)
+    const el=$('rem_stu_results')
+    if(!data?.length){el.innerHTML='<div style="padding:10px;font-size:12px;color:var(--ink-faint)">No students found</div>';el.style.display='block';return}
+    el.innerHTML=data.map(e=>{const s=e.students;return'<div onclick="remPickStudent(\''+e.enrollment_id+'\',\''+s.student_id+'\',\''+esc(s.full_name)+'\',\''+esc((e.classes?.name||'')+'-'+(e.class_sections?.name||''))+'\')" style="padding:8px 12px;cursor:pointer;border-bottom:1px solid var(--line);font-size:13px;display:flex;justify-content:space-between" onmouseenter="this.style.background=\'var(--lav-100)\'" onmouseleave="this.style.background=\'\'"><span><b>'+esc(s.full_name)+'</b> s/o '+esc(s.father_name||'')+'</span><span style="color:var(--ink-faint);font-size:11px">'+esc((e.classes?.name||'')+'-'+(e.class_sections?.name||''))+'</span></div>'}).join('')
+    el.style.display='block'
+  },300)
+}
+function remPickStudent(eid,sid,name,cls){
+  $('rem_eid').value=eid;$('rem_sid').value=sid
+  $('rem_stu_results').style.display='none'
+  $('rem_stu_search').style.display='none'
+  $('rem_stu_selected').style.display='block'
+  $('rem_stu_selected').innerHTML=esc(name)+' — '+esc(cls)+' <button onclick="remClearStudent()" style="margin-left:8px;border:none;background:none;color:#EF4444;cursor:pointer;font-weight:700;font-size:12px">✕ Change</button>'
+}
+function remClearStudent(){
+  $('rem_eid').value='';$('rem_sid').value=''
+  $('rem_stu_search').style.display='';$('rem_stu_search').value=''
+  $('rem_stu_selected').style.display='none'
+  $('rem_stu_results').style.display='none'
+}
+async function saveReminder(){
+  const eid=$('rem_eid')?.value,sid=$('rem_sid')?.value,date=$('rem_date')?.value,remark=$('rem_remark')?.value?.trim()
+  if(!eid||!sid){toast('Please select a student','error');return}
+  if(!date){toast('Please select a date','error');return}
+  const{error}=await sb.from('reminders').insert({student_id:sid,enrollment_id:eid,session_id:SESS?.session_id||null,promise_date:date,remark:remark||null,added_by:'Admin',source:'admin',status:'pending'})
+  if(error){toast('Failed: '+error.message,'error');return}
+  toast('Reminder added','success');closeModal()
+  if($('stuTab-reminders')?.style.display!=='none')loadReminders()
+}
+async function resolveReminder(id){
+  if(!confirm('Mark this reminder as resolved?'))return
+  const{error}=await sb.from('reminders').update({status:'resolved',resolved_at:new Date().toISOString(),resolved_by:'Admin'}).eq('reminder_id',id)
+  if(error){toast('Failed: '+error.message,'error');return}
+  toast('Reminder resolved','success');loadReminders()
+}
+async function deleteReminder(id){
+  if(!confirm('Delete this reminder permanently?'))return
+  const{error}=await sb.from('reminders').delete().eq('reminder_id',id)
+  if(error){toast('Failed: '+error.message,'error');return}
+  toast('Reminder deleted','success');loadReminders()
+}
+
 // ═══════════ AFFIDAVIT TAB ═══════════
 function populateAffClassFilter(){
   const sel=$('affClassFilter');if(!sel||sel.options.length>1)return

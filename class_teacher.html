@@ -2204,6 +2204,7 @@ async function viewStudentProfile(eid){
     +'<div id="sp_siblings" style="margin-top:16px"></div>'
 
   const foot='<button class="btn btn-ghost" onclick="closeModal()">Close</button>'
+    +'<button class="btn btn-soft" style="border-color:#F59E0B;color:#B45309" onclick="openCtAddReminder(\''+esc(s.student_id)+'\',\''+esc(eid)+'\')">Add Reminder</button>'
     +(canEdit?'<button class="btn btn-primary" onclick="saveStudentProfile()">Save Changes</button>':'')
     +(!canEdit&&reqPending?'<button class="btn btn-soft" disabled style="opacity:.7;cursor:default">⏳ Waiting for admin approval</button>':'')
     +(!canEdit&&!reqPending?'<button class="btn btn-soft" onclick="requestProfileEditAccess()">Request Edit Access</button>':'')
@@ -2430,6 +2431,28 @@ async function uploadStudentPhoto(sid,input){
 
 async function uploadStudentDoc(sid,input){
   // Ignore direct file input - use modal with type selection instead
+}
+
+// ═══════════ REMINDERS ═══════════
+function openCtAddReminder(sid,eid){
+  closeModal()
+  const tName=TEACHER?.full_name||'Teacher'
+  openModal('Add Reminder',
+    '<div style="display:flex;flex-direction:column;gap:14px">'
+    +'<input type="hidden" id="ctrem_sid" value="'+esc(sid)+'">'
+    +'<input type="hidden" id="ctrem_eid" value="'+esc(eid)+'">'
+    +'<div class="fg"><label>Promise Date *</label><input type="date" id="ctrem_date"></div>'
+    +'<div class="fg"><label>Remark</label><textarea id="ctrem_remark" rows="3" placeholder="e.g. Parent said will pay by 10th, need documents..." style="width:100%;font-size:13px;padding:10px;border:1.5px solid var(--line);border-radius:var(--radius-sm);resize:vertical;font-family:inherit"></textarea></div>'
+    +'</div>',
+    '<button class="btn btn-ghost" onclick="closeModal()">Cancel</button><button class="btn btn-primary" onclick="saveCtReminder()">Save Reminder</button>')
+}
+async function saveCtReminder(){
+  const sid=$('ctrem_sid')?.value,eid=$('ctrem_eid')?.value,date=$('ctrem_date')?.value,remark=$('ctrem_remark')?.value?.trim()
+  if(!date){toast('Please select a date','error');return}
+  const tName=TEACHER?.full_name||'Teacher'
+  const{error}=await sb.from('reminders').insert({student_id:sid,enrollment_id:eid,session_id:SESS?.session_id||null,promise_date:date,remark:remark||null,added_by:tName,added_by_id:TEACHER?.teacher_id||null,source:'teacher',status:'pending'})
+  if(error){toast('Failed: '+error.message,'error');return}
+  toast('Reminder added','success');closeModal()
 }
 
 function openDocUploadModal(sid){

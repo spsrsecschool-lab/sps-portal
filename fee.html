@@ -224,6 +224,7 @@
     <a data-page="admission"><span class="icon">+</span> <span class="lbl">New Admission</span></a>
     <a data-page="readmission"><span class="icon">▶</span> <span class="lbl">Re-admission</span></a>
     <a data-page="defaulters"><span class="icon">⚠</span> <span class="lbl">Defaulters</span></a>
+    <a data-page="reminders"><span class="icon">🔔</span> <span class="lbl">Reminders</span></a>
     <a data-page="revenue"><span class="icon">📊</span> <span class="lbl">Revenue Tracker</span></a>
     <a data-page="walletlinks"><span class="icon">⛓</span> <span class="lbl">Wallet Links</span></a>
     <a data-page="settings"><span class="icon">⚙</span> <span class="lbl">Settings</span></a>
@@ -396,6 +397,7 @@
       <button class="btn btn-ghost" id="editToggleBtn" onclick="toggleProfileEdit()">✎ Edit Profile</button>
       <button class="btn btn-success" id="saveProfileBtn" style="display:none" onclick="saveProfile()">✓ Save Changes</button>
       <button class="btn btn-ghost" id="waiverBtn" onclick="openWaiverModal(profileEid)" style="border-color:var(--yellow);color:var(--yellow);">🏷 Manage Fee Waivers</button>
+      <button class="btn btn-ghost" onclick="openFeeAddReminderFromProfile()" style="border-color:#F59E0B;color:#B45309;">Add Reminder</button>
     </div>
     <div class="profile-section">
       <div class="card"><h3>Demographics</h3><div id="prof_demo"></div></div>
@@ -503,6 +505,23 @@
       <button class="btn btn-ghost" onclick="window.print()">🖨 Print</button>
     </div>
     <div class="table-wrap" id="defaulterTable"></div>
+  </div>
+
+  <!-- REMINDERS -->
+  <div class="page" id="page-reminders">
+    <div style="display:flex;gap:10px;margin-bottom:16px;align-items:center;flex-wrap:wrap">
+      <select id="remClassFilter" onchange="loadFeeReminders()" style="max-width:200px"><option value="">All Classes</option></select>
+      <select id="remStatusFilter" onchange="loadFeeReminders()" style="max-width:160px"><option value="pending">Pending</option><option value="">All</option><option value="overdue">Overdue</option><option value="resolved">Resolved</option></select>
+      <input type="text" id="remSearch" placeholder="Search name, remark..." oninput="filterFeeRemCards()" style="max-width:260px">
+      <button class="btn btn-primary" onclick="openFeeAddReminder()">+ Add Reminder</button>
+    </div>
+    <div id="feeRemStats" style="display:flex;gap:10px;margin-bottom:16px;flex-wrap:wrap">
+      <div class="card" style="flex:1;min-width:100px;padding:14px;text-align:center"><div id="feeRemStatTotal" style="font-size:22px;font-weight:800">—</div><div style="font-size:11px;color:var(--muted);margin-top:3px">Total</div></div>
+      <div class="card" style="flex:1;min-width:100px;padding:14px;text-align:center"><div id="feeRemStatOverdue" style="font-size:22px;font-weight:800;color:#EF4444">—</div><div style="font-size:11px;color:var(--muted);margin-top:3px">Overdue</div></div>
+      <div class="card" style="flex:1;min-width:100px;padding:14px;text-align:center"><div id="feeRemStatUpcoming" style="font-size:22px;font-weight:800;color:#F59E0B">—</div><div style="font-size:11px;color:var(--muted);margin-top:3px">Upcoming</div></div>
+      <div class="card" style="flex:1;min-width:100px;padding:14px;text-align:center"><div id="feeRemStatResolved" style="font-size:22px;font-weight:800;color:#22C55E">—</div><div style="font-size:11px;color:var(--muted);margin-top:3px">Resolved</div></div>
+    </div>
+    <div class="table-wrap" id="feeRemBody"></div>
   </div>
 
   <!-- SETTINGS -->
@@ -650,6 +669,12 @@
   </div>
 </div>
 
+<div id="remModal" style="display:none;position:fixed;inset:0;z-index:12000;background:rgba(0,0,0,0.55);display:none;align-items:flex-start;justify-content:center;padding:60px 16px;overflow-y:auto">
+  <div style="background:var(--bg);border:1px solid var(--border);border-radius:14px;width:100%;max-width:520px;padding:26px;box-shadow:0 16px 48px rgba(0,0,0,0.3)">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:18px"><h3 id="remModalTitle" style="font-size:17px;font-weight:700;margin:0">Add Reminder</h3><button class="btn btn-ghost btn-sm" onclick="closeFeeRemModal()" style="font-size:16px;padding:4px 10px">✕</button></div>
+    <div id="remModalBody"></div>
+  </div>
+</div>
 <div id="toast"></div>
 <script>
 // ══════════════════════════════════════════════
@@ -1364,7 +1389,7 @@ function getFamilyPrevBalance(fCode){
 // ══════════════════════════════════════════════
 //  NAVIGATION
 // ══════════════════════════════════════════════
-const pageTitles={dashboard:'Dashboard',counter:'Family Wallet',students:'Student Records',transactions:'All Transactions',matrix:'Classwise Fee Matrix',backlog:'Backlog Entry',admission:'New Admission',readmission:'Re-admission',defaulters:'Defaulter Report',revenue:'Revenue Tracker',walletlinks:'Wallet Links',settings:'Settings',profile:'Student Profile',familyprofile:'Family Profile'};
+const pageTitles={dashboard:'Dashboard',counter:'Family Wallet',students:'Student Records',transactions:'All Transactions',matrix:'Classwise Fee Matrix',backlog:'Backlog Entry',admission:'New Admission',readmission:'Re-admission',defaulters:'Defaulter Report',reminders:'Reminders',revenue:'Revenue Tracker',walletlinks:'Wallet Links',settings:'Settings',profile:'Student Profile',familyprofile:'Family Profile'};
 
 function goTo(page,data){
   document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
@@ -1383,6 +1408,7 @@ function goTo(page,data){
   if(page==='admission') populateAdmissionForm();
   if(page==='readmission'){populateCls();renderReadmission();}
   if(page==='defaulters'){populateCls();renderDefaulters();}
+  if(page==='reminders') {populateFeeRemClass();loadFeeReminders();}
   if(page==='revenue')   renderRevenue();
   if(page==='walletlinks') loadWalletLinks();
   if(page==='settings')  renderSettings();
@@ -4085,6 +4111,132 @@ function feeMasterRows(){
     else rows.push({cid,cls:c,sid:null,stream:null});
   });
   return rows;
+}
+
+// ═══════════ FEE REMINDERS ═══════════
+let _feeReminders=[]
+function populateFeeRemClass(){
+  const sel=$('remClassFilter');if(!sel||sel.options.length>1)return
+  CLASSES.forEach(c=>{const o=document.createElement('option');o.value=CLASS_ID[c];o.textContent=c;sel.appendChild(o)})
+}
+async function loadFeeReminders(){
+  const statusF=$('remStatusFilter')?.value||'pending'
+  let q=sb.from('reminders').select('*,student_enrollments!inner(enrollment_id,roll_no,class_id,students!inner(student_id,full_name,father_name,phone,family_code),classes(name),class_sections(name))').eq('session_id',SESS?.session_id||'').order('promise_date',{ascending:true})
+  if(statusF==='overdue')q=q.eq('status','pending').lt('promise_date',new Date().toISOString().slice(0,10))
+  else if(statusF==='pending')q=q.eq('status','pending')
+  else if(statusF==='resolved')q=q.eq('status','resolved')
+  const cid=$('remClassFilter')?.value
+  if(cid)q=q.eq('student_enrollments.class_id',cid)
+  const{data,error}=await q
+  if(error){toast('Failed: '+error.message,'error');return}
+  _feeReminders=data||[]
+  renderFeeReminders()
+}
+function renderFeeReminders(){
+  const today=new Date().toISOString().slice(0,10)
+  const search=($('remSearch')?.value||'').toLowerCase()
+  let list=_feeReminders
+  if(search)list=list.filter(r=>{
+    const s=r.student_enrollments?.students
+    return (s?.full_name||'').toLowerCase().includes(search)||(s?.father_name||'').toLowerCase().includes(search)||(r.remark||'').toLowerCase().includes(search)
+  })
+  const overdue=list.filter(r=>r.status==='pending'&&r.promise_date<today)
+  const upcoming=list.filter(r=>r.status==='pending'&&r.promise_date>=today)
+  const resolved=list.filter(r=>r.status==='resolved')
+  $('feeRemStatTotal').textContent=list.length
+  $('feeRemStatOverdue').textContent=overdue.length
+  $('feeRemStatUpcoming').textContent=upcoming.length
+  $('feeRemStatResolved').textContent=resolved.length
+  if(!list.length){$('feeRemBody').innerHTML='<div class="card" style="text-align:center;padding:40px;color:var(--muted)">No reminders found</div>';return}
+  const fmtDate=d=>d?new Date(d+'T00:00:00').toLocaleDateString('en-IN',{day:'2-digit',month:'short',year:'numeric'}):'—'
+  const fmtTS=d=>{if(!d)return'—';const dt=new Date(d);return dt.toLocaleDateString('en-IN',{day:'2-digit',month:'short'})+' '+dt.toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit',hour12:true})}
+  let h='<table><thead><tr><th>Student</th><th>Class</th><th>Phone</th><th>Promise Date</th><th>Remark</th><th>Added By</th><th>Status</th><th></th></tr></thead><tbody>'
+  list.forEach(r=>{
+    const en=r.student_enrollments, s=en?.students
+    const isOverdue=r.status==='pending'&&r.promise_date<today
+    const badge=r.status==='resolved'
+      ?'<span style="background:#DCFCE7;color:#166534;font-size:11px;font-weight:700;padding:2px 8px;border-radius:4px">Resolved</span>'
+      :isOverdue?'<span style="background:#FEE2E2;color:#991B1B;font-size:11px;font-weight:700;padding:2px 8px;border-radius:4px">Overdue</span>'
+      :'<span style="background:#FEF3C7;color:#92400E;font-size:11px;font-weight:700;padding:2px 8px;border-radius:4px">Upcoming</span>'
+    const actions=r.status==='pending'
+      ?'<button class="btn btn-ghost btn-sm" onclick="resolveFeeReminder('+r.reminder_id+')">Resolve</button> <button class="btn btn-ghost btn-sm" style="color:var(--red)" onclick="deleteFeeReminder('+r.reminder_id+')">Delete</button>'
+      :'<span style="font-size:11px;color:var(--muted)">'+fmtTS(r.resolved_at)+(r.resolved_by?' · '+esc(r.resolved_by):'')+'</span>'
+    h+='<tr style="'+(isOverdue?'background:rgba(239,68,68,0.04)':'')+'"><td style="font-weight:700">'+esc(s?.full_name||'—')+'<div style="font-size:11px;color:var(--muted);font-weight:400">'+esc(s?.father_name||'')+'</div></td><td>'+esc(en.classes?.name||'')+'-'+esc(en.class_sections?.name||'')+'</td><td>'+esc(s?.phone||'—')+'</td><td style="font-weight:700;white-space:nowrap'+(isOverdue?';color:#DC2626':'')+'">'+fmtDate(r.promise_date)+'</td><td style="max-width:260px">'+esc(r.remark||'—')+'</td><td style="font-size:12px">'+esc(r.added_by||'—')+'<div style="font-size:10px;color:var(--muted)">'+fmtDate(r.created_at?.slice(0,10))+'</div></td><td>'+badge+'</td><td>'+actions+'</td></tr>'
+  })
+  h+='</tbody></table>'
+  $('feeRemBody').innerHTML=h
+}
+function filterFeeRemCards(){renderFeeReminders()}
+function openFeeRemModal(){$('remModal').style.display='flex'}
+function closeFeeRemModal(){$('remModal').style.display='none'}
+function openFeeAddReminder(prefillEid,prefillSid){
+  let body='<div style="display:flex;flex-direction:column;gap:14px">'
+  if(prefillEid&&prefillSid){
+    body+='<input type="hidden" id="frem_eid" value="'+esc(prefillEid)+'"><input type="hidden" id="frem_sid" value="'+esc(prefillSid)+'">'
+  }else{
+    body+='<div class="form-group"><label>Search Student</label><input type="text" id="frem_stu_search" placeholder="Type name or father name..." oninput="fremSearchStudents(this.value)"></div>'
+    body+='<div id="frem_stu_results" style="max-height:160px;overflow-y:auto;border:1px solid var(--border);border-radius:8px;display:none"></div>'
+    body+='<input type="hidden" id="frem_eid" value=""><input type="hidden" id="frem_sid" value="">'
+    body+='<div id="frem_stu_selected" style="display:none;padding:8px 12px;background:var(--surface2);border-radius:8px;font-size:13px;font-weight:600"></div>'
+  }
+  body+='<div class="form-group"><label>Promise Date *</label><input type="date" id="frem_date"></div>'
+  body+='<div class="form-group"><label>Remark</label><textarea id="frem_remark" rows="3" placeholder="e.g. Parent said will pay by 10th..." style="width:100%;font-size:13px;padding:10px;border:1px solid var(--border);border-radius:8px;resize:vertical;font-family:inherit"></textarea></div>'
+  body+='<button class="btn btn-primary" onclick="saveFeeReminder()" style="margin-top:4px">Save Reminder</button>'
+  body+='</div>'
+  $('remModalBody').innerHTML=body
+  openFeeRemModal()
+}
+let _fremDebounce=null
+async function fremSearchStudents(q){
+  clearTimeout(_fremDebounce)
+  if(!q||q.length<2){$('frem_stu_results').style.display='none';return}
+  _fremDebounce=setTimeout(async()=>{
+    const{data}=await sb.from('student_enrollments').select('enrollment_id,roll_no,students!inner(student_id,full_name,father_name,phone),classes(name),class_sections(name)').eq('session_id',SESS?.session_id||'').eq('status','active').eq('relieved',false).or('full_name.ilike.%'+q+'%,father_name.ilike.%'+q+'%',{foreignTable:'students'}).limit(15)
+    const el=$('frem_stu_results')
+    if(!data?.length){el.innerHTML='<div style="padding:10px;font-size:12px;color:var(--muted)">No students found</div>';el.style.display='block';return}
+    el.innerHTML=data.map(e=>{const s=e.students;return'<div onclick="fremPickStudent(\''+e.enrollment_id+'\',\''+s.student_id+'\',\''+esc(s.full_name)+'\',\''+esc((e.classes?.name||'')+'-'+(e.class_sections?.name||''))+'\')" style="padding:8px 12px;cursor:pointer;border-bottom:1px solid var(--border);font-size:13px;display:flex;justify-content:space-between" onmouseenter="this.style.background=\'var(--surface2)\'" onmouseleave="this.style.background=\'\'"><span><b>'+esc(s.full_name)+'</b> s/o '+esc(s.father_name||'')+'</span><span style="color:var(--muted);font-size:11px">'+esc((e.classes?.name||'')+'-'+(e.class_sections?.name||''))+'</span></div>'}).join('')
+    el.style.display='block'
+  },300)
+}
+function fremPickStudent(eid,sid,name,cls){
+  $('frem_eid').value=eid;$('frem_sid').value=sid
+  $('frem_stu_results').style.display='none'
+  $('frem_stu_search').style.display='none'
+  $('frem_stu_selected').style.display='block'
+  $('frem_stu_selected').innerHTML=esc(name)+' — '+esc(cls)+' <button onclick="fremClearStudent()" style="margin-left:8px;border:none;background:none;color:var(--red);cursor:pointer;font-weight:700;font-size:12px">✕ Change</button>'
+}
+function fremClearStudent(){
+  $('frem_eid').value='';$('frem_sid').value=''
+  $('frem_stu_search').style.display='';$('frem_stu_search').value=''
+  $('frem_stu_selected').style.display='none'
+  $('frem_stu_results').style.display='none'
+}
+async function saveFeeReminder(){
+  const eid=$('frem_eid')?.value,sid=$('frem_sid')?.value,date=$('frem_date')?.value,remark=$('frem_remark')?.value?.trim()
+  if(!eid||!sid){toast('Please select a student','error');return}
+  if(!date){toast('Please select a date','error');return}
+  const{error}=await sb.from('reminders').insert({student_id:sid,enrollment_id:eid,session_id:SESS?.session_id||null,promise_date:date,remark:remark||null,added_by:'Admin',source:'fee',status:'pending'})
+  if(error){toast('Failed: '+error.message,'error');return}
+  toast('Reminder added','success');closeFeeRemModal()
+  if($('page-reminders')?.classList.contains('active'))loadFeeReminders()
+}
+function openFeeAddReminderFromProfile(){
+  if(!profileEid)return
+  const stu=students.find(s=>s.enrollment_id===profileEid)
+  if(!stu)return
+  openFeeAddReminder(profileEid,stu.student_id)
+}
+async function resolveFeeReminder(id){
+  if(!confirm('Mark this reminder as resolved?'))return
+  const{error}=await sb.from('reminders').update({status:'resolved',resolved_at:new Date().toISOString(),resolved_by:'Admin'}).eq('reminder_id',id)
+  if(error){toast('Failed: '+error.message,'error');return}
+  toast('Resolved','success');loadFeeReminders()
+}
+async function deleteFeeReminder(id){
+  if(!confirm('Delete this reminder permanently?'))return
+  const{error}=await sb.from('reminders').delete().eq('reminder_id',id)
+  if(error){toast('Failed: '+error.message,'error');return}
+  toast('Deleted','success');loadFeeReminders()
 }
 
 // ═══════════ REVENUE TRACKER ═══════════
