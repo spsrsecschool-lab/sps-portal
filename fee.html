@@ -4359,18 +4359,18 @@ async function renderRevenue(){
       if(f.kind==='exam'){
         if(f.pay?.not_appearing)return
         if(f.pay?.is_na)return
+        if(f.pay?.is_waived){totalExamWaived+=amt;return}
         totalExamExpected+=amt
-        if(f.pay?.is_waived){totalExamWaived+=amt}
-        else if(f.pay?.is_paid){totalExamCollected+=amt;
+        if(f.pay?.is_paid){totalExamCollected+=amt;
           const pd=f.pay.paid_at?new Date(f.pay.paid_at):null
           if(pd){const mo=pd.getMonth(),yr=pd.getFullYear();if((mo>=3&&yr===sessStartYear)||(mo<=2&&yr===sessStartYear+1)){const mk={3:'Apr',4:'May',5:'Jun',6:'Jul',7:'Aug',8:'Sep',9:'Oct',10:'Nov',11:'Dec',0:'Jan',1:'Feb',2:'Mar'}[mo];if(mk)examCashByMonth[mk]+=amt}}
         }
       }else{
         if(f.pay?.not_appearing)return
         if(f.pay?.is_na)return
+        if(f.pay?.is_waived){totalMiscWaived+=amt;return}
         totalMiscExpected+=amt
-        if(f.pay?.is_waived){totalMiscWaived+=amt}
-        else if(f.pay?.is_paid){totalMiscCollected+=amt;
+        if(f.pay?.is_paid){totalMiscCollected+=amt;
           const pd=f.pay.paid_at?new Date(f.pay.paid_at):null
           if(pd){const mo=pd.getMonth(),yr=pd.getFullYear();if((mo>=3&&yr===sessStartYear)||(mo<=2&&yr===sessStartYear+1)){const mk={3:'Apr',4:'May',5:'Jun',6:'Jul',7:'Aug',8:'Sep',9:'Oct',10:'Nov',11:'Dec',0:'Jan',1:'Feb',2:'Mar'}[mo];if(mk)miscCashByMonth[mk]+=amt}}
         }
@@ -4387,7 +4387,7 @@ async function renderRevenue(){
   grandCollected+=prevMarch.collected+totalAnnualCollected+totalPrevCollected+totalExamCollected+totalMiscCollected
   const grandWaived=totalExamWaived+totalMiscWaived
   const collectionRate=grandExpected?Math.round(grandCollected/grandExpected*100):0
-  const shortfall=grandExpected-grandCollected-grandWaived
+  const shortfall=grandExpected-grandCollected
 
   // Actual cash in (from bundles, unduplicated)
   let totalCashIn=0
@@ -4497,21 +4497,20 @@ function renderRevMonthly(monthData,annExp,annCol,prevExp,prevCol,grandExp,grand
   const pr=prevExp?Math.round(prevCol/prevExp*100):0
   html+='<tr style="background:var(--surface2)"><td style="font-weight:600">Previous Balance</td><td style="text-align:right">'+prevExp.toLocaleString('en-IN')+'</td><td style="text-align:right;color:var(--muted)">—</td><td style="text-align:right;color:#22C55E">'+prevCol.toLocaleString('en-IN')+'</td><td style="text-align:right;color:#EF4444">'+(prevExp-prevCol>0?(prevExp-prevCol).toLocaleString('en-IN'):'—')+'</td><td></td><td style="text-align:right"><span style="background:'+(pr>=90?'#22C55E':pr>=60?'#F59E0B':'#EF4444')+';color:#fff;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700">'+pr+'%</span></td></tr>'
   // Exam fees row
-  if(extraTotals.examExp>0){
+  if(extraTotals.examExp>0||extraTotals.examWv>0){
     const er=extraTotals.examExp?Math.round(extraTotals.examCol/extraTotals.examExp*100):0
-    const eo=extraTotals.examExp-extraTotals.examCol-extraTotals.examWv
+    const eo=extraTotals.examExp-extraTotals.examCol
     html+='<tr style="background:var(--surface2)"><td style="font-weight:600">Exam Fees'+(extraTotals.examWv>0?' <span style="font-size:10px;color:var(--yellow)">waived: ₹'+extraTotals.examWv.toLocaleString('en-IN')+'</span>':'')+'</td><td style="text-align:right">'+extraTotals.examExp.toLocaleString('en-IN')+'</td><td style="text-align:right;color:var(--muted)">—</td><td style="text-align:right;color:#22C55E">'+extraTotals.examCol.toLocaleString('en-IN')+'</td><td style="text-align:right;color:#EF4444">'+(eo>0?eo.toLocaleString('en-IN'):'—')+'</td><td></td><td style="text-align:right"><span style="background:'+(er>=90?'#22C55E':er>=60?'#F59E0B':'#EF4444')+';color:#fff;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700">'+er+'%</span></td></tr>'
   }
   // Misc fees row
-  if(extraTotals.miscExp>0){
+  if(extraTotals.miscExp>0||extraTotals.miscWv>0){
     const mr=extraTotals.miscExp?Math.round(extraTotals.miscCol/extraTotals.miscExp*100):0
-    const mo2=extraTotals.miscExp-extraTotals.miscCol-extraTotals.miscWv
+    const mo2=extraTotals.miscExp-extraTotals.miscCol
     html+='<tr style="background:var(--surface2)"><td style="font-weight:600">Misc Fees (Board etc.)'+(extraTotals.miscWv>0?' <span style="font-size:10px;color:var(--yellow)">waived: ₹'+extraTotals.miscWv.toLocaleString('en-IN')+'</span>':'')+'</td><td style="text-align:right">'+extraTotals.miscExp.toLocaleString('en-IN')+'</td><td style="text-align:right;color:var(--muted)">—</td><td style="text-align:right;color:#22C55E">'+extraTotals.miscCol.toLocaleString('en-IN')+'</td><td style="text-align:right;color:#EF4444">'+(mo2>0?mo2.toLocaleString('en-IN'):'—')+'</td><td></td><td style="text-align:right"><span style="background:'+(mr>=90?'#22C55E':mr>=60?'#F59E0B':'#EF4444')+';color:#fff;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700">'+mr+'%</span></td></tr>'
   }
   // Grand total
   const gr=grandExp?Math.round(grandCol/grandExp*100):0
-  const gtWv=(extraTotals.examWv||0)+(extraTotals.miscWv||0)
-  html+='<tr style="font-weight:800;background:var(--accent);color:#fff"><td>GRAND TOTAL</td><td style="text-align:right">'+grandExp.toLocaleString('en-IN')+'</td><td style="text-align:right">'+totalCash.toLocaleString('en-IN')+'</td><td style="text-align:right">'+grandCol.toLocaleString('en-IN')+'</td><td style="text-align:right">'+(grandExp-grandCol-gtWv>0?(grandExp-grandCol-gtWv).toLocaleString('en-IN'):'—')+'</td><td></td><td style="text-align:right"><span style="background:rgba(255,255,255,.25);padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700">'+gr+'%</span></td></tr>'
+  html+='<tr style="font-weight:800;background:var(--accent);color:#fff"><td>GRAND TOTAL</td><td style="text-align:right">'+grandExp.toLocaleString('en-IN')+'</td><td style="text-align:right">'+totalCash.toLocaleString('en-IN')+'</td><td style="text-align:right">'+grandCol.toLocaleString('en-IN')+'</td><td style="text-align:right">'+(grandExp-grandCol>0?(grandExp-grandCol).toLocaleString('en-IN'):'—')+'</td><td></td><td style="text-align:right"><span style="background:rgba(255,255,255,.25);padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700">'+gr+'%</span></td></tr>'
   html+='</tbody></table>'
   $('revTable').innerHTML=html
 }

@@ -8178,7 +8178,7 @@ function fcComputeStats(){
     if(!secStat[key])secStat[key]={cls,sec,classId:e.class_id,secId:e.section_id,total:0,paid:0,pending:0,na:0,waived:0,amt,collectedAmt:0,pendingAmt:0}
     secStat[key].total++
     if(na){totalNA++;secStat[key].na++}
-    else if(wp){totalWaived++;secStat[key].waived++;totalDue+=amt;totalWaivedAmt+=amt}
+    else if(wp){totalWaived++;secStat[key].waived++;totalWaivedAmt+=amt}
     else{totalDue+=amt;if(paid){totalCollected+=amt;secStat[key].paid++;secStat[key].collectedAmt+=amt}else{totalPending+=amt;secStat[key].pending++;secStat[key].pendingAmt+=amt}}
   })
   return{paidMap,naMap,waivedMap,totalDue,totalCollected,totalPending,totalNA,totalWaived,totalWaivedAmt,totalWithFee,secStat}
@@ -8640,8 +8640,8 @@ async function loadMiscFeeDashboard(fees){
     const stuCount=classCounts[f.class_id]||0
     const allP=(payMap[f.misc_fee_id]||[]).filter(p=>enrolledSet.has(p.enrollment_id))
     let naCount=0,waivedCount=0,paidCount=0
-    allP.forEach(p=>{if(p.is_na)naCount++;else if(p.is_waived){waivedCount++;paidCount++}else if(p.is_paid)paidCount++})
-    const applicable=Math.max(0,stuCount-naCount)
+    allP.forEach(p=>{if(p.is_na)naCount++;else if(p.is_waived)waivedCount++;else if(p.is_paid)paidCount++})
+    const applicable=Math.max(0,stuCount-naCount-waivedCount)
     g.fees.push({...f,stuCount,paidCount,naCount,waivedCount,applicable})
     g.totalStudents+=stuCount
     g.totalPaid+=paidCount
@@ -8772,12 +8772,12 @@ function renderMiscFeeStatus(){
   const{fee,enrollments,payments}=_mfStatusData
   const el=$('miscFeeDetailView')
   const enrolledIds=new Set(enrollments.map(e=>e.enrollment_id))
-  const paidMap={};const naMap={};const waivedMap={};(payments||[]).filter(p=>enrolledIds.has(p.enrollment_id)).forEach(p=>{if(p.is_na)naMap[p.enrollment_id]=true;else if(p.is_waived){waivedMap[p.enrollment_id]=p;paidMap[p.enrollment_id]=p}else if(p.is_paid)paidMap[p.enrollment_id]=p})
+  const paidMap={};const naMap={};const waivedMap={};(payments||[]).filter(p=>enrolledIds.has(p.enrollment_id)).forEach(p=>{if(p.is_na)naMap[p.enrollment_id]=true;else if(p.is_waived)waivedMap[p.enrollment_id]=p;else if(p.is_paid)paidMap[p.enrollment_id]=p})
   const totalPaid=Object.keys(paidMap).length
   const totalNA=Object.keys(naMap).length
   const totalWaived=Object.keys(waivedMap).length
   const totalStudents=enrollments.length
-  const applicable=Math.max(0,totalStudents-totalNA)
+  const applicable=Math.max(0,totalStudents-totalNA-totalWaived)
   const amount=fee.amount||0
   const hasBD=Array.isArray(fee.fee_breakdown)&&fee.fee_breakdown.length>0
   let h='<div class="page-head"><div><h2>'+esc(fee.name)+' — '+esc(fee.classes?.name||'')+'</h2><p>Collection status · ₹'+amount+' per student</p></div><div style="display:flex;gap:8px"><button class="btn btn-ghost" onclick="downloadMiscFeePaidCSV()">Download Paid List</button><button class="btn btn-ghost" onclick="$(\'miscFeeListView\').style.display=\'\';$(\'miscFeeDetailView\').style.display=\'none\'">← Back to List</button></div></div>'
