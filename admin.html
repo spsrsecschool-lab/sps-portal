@@ -6105,31 +6105,45 @@ async function runBulkDocUpload(){
 let _bpMatched=[]
 async function previewBulkPhotos(){
   const files=$('bp_files')?.files;if(!files?.length)return
-  const{data:allStu}=await sb.from('students').select('student_id')
-  const idSet=new Set((allStu||[]).map(s=>s.student_id))
+  const{data:allStu}=await sb.from('students').select('student_id,full_name,photo_url')
+  const stuMap={};(allStu||[]).forEach(s=>{stuMap[s.student_id]=s})
   _bpMatched=[];let skipped=[]
   for(const f of files){
     const base=f.name.replace(/\.[^.]+$/,'').trim()
-    if(idSet.has(base)) _bpMatched.push({file:f,student_id:base})
+    if(stuMap[base]) _bpMatched.push({file:f,student_id:base,name:stuMap[base].full_name||base,hasPhoto:!!stuMap[base].photo_url,include:true})
     else skipped.push(f.name)
   }
+  const newUploads=_bpMatched.filter(m=>!m.hasPhoto)
+  const replaces=_bpMatched.filter(m=>m.hasPhoto)
   $('bp_match_count').textContent=_bpMatched.length
   $('bp_skip_count').textContent=skipped.length
   $('bp_preview_card').style.display=''
   let html=''
-  if(_bpMatched.length) html+='<div style="margin-bottom:8px;color:var(--ink)"><b>Matched ('+_bpMatched.length+'):</b></div><div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px">'+_bpMatched.map(m=>'<span style="background:var(--grn-soft);border:1px solid var(--grn);border-radius:6px;padding:3px 10px;font-size:11.5px">'+esc(m.student_id)+'</span>').join('')+'</div>'
+  if(newUploads.length) html+='<div style="margin-bottom:8px;color:var(--ink)"><b>New uploads ('+newUploads.length+'):</b></div><div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px">'+newUploads.map(m=>'<span style="background:var(--grn-soft);border:1px solid var(--grn);border-radius:6px;padding:3px 10px;font-size:11.5px">'+esc(m.student_id)+' — '+esc(m.name)+'</span>').join('')+'</div>'
+  if(replaces.length){
+    html+='<div style="margin-bottom:8px;color:var(--warn-dark)"><b>⚠ Already have photo — will replace ('+replaces.length+'):</b></div>'
+    html+='<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px">'+replaces.map((m,i)=>'<label style="display:inline-flex;align-items:center;gap:4px;background:var(--warn-soft);border:1px solid var(--warn);border-radius:6px;padding:3px 10px;font-size:11.5px;cursor:pointer"><input type="checkbox" checked onchange="toggleBpReplace('+i+')" data-bpr="'+i+'" style="accent-color:var(--warn)"> '+esc(m.student_id)+' — '+esc(m.name)+'</label>').join('')+'</div>'
+    html+='<div style="margin-bottom:12px;font-size:11px;color:var(--ink-soft)">Uncheck to skip replacing a student\'s existing photo.</div>'
+  }
   if(skipped.length) html+='<div style="margin-bottom:8px;color:var(--ink-soft)"><b>Skipped — no matching student ID ('+skipped.length+'):</b></div><div style="display:flex;flex-wrap:wrap;gap:6px">'+skipped.map(n=>'<span style="background:var(--warn-soft);border:1px solid var(--warn);border-radius:6px;padding:3px 10px;font-size:11.5px">'+esc(n)+'</span>').join('')+'</div>'
   $('bp_preview').innerHTML=html
   $('bp_upload_btn').disabled=!_bpMatched.length
+  _bpReplaces=replaces
+}
+let _bpReplaces=[]
+function toggleBpReplace(i){
+  if(_bpReplaces[i])_bpReplaces[i].include=!_bpReplaces[i].include
 }
 async function runBulkPhotoUpload(){
   if(!_bpMatched.length)return
+  const toUpload=_bpMatched.filter(m=>m.include)
+  if(!toUpload.length){toast('No photos selected for upload','error');return}
   const btn=$('bp_upload_btn');btn.disabled=true;btn.textContent='Uploading…'
   const prog=$('bp_progress')
   let ok=0,fail=0
-  for(let i=0;i<_bpMatched.length;i++){
-    const{file,student_id}=_bpMatched[i]
-    prog.textContent=(i+1)+' / '+_bpMatched.length+' — '+student_id+'…'
+  for(let i=0;i<toUpload.length;i++){
+    const{file,student_id}=toUpload[i]
+    prog.textContent=(i+1)+' / '+toUpload.length+' — '+student_id+'…'
     try{
       const ext=(file.name.split('.').pop()||'jpg').toLowerCase()
       try{
