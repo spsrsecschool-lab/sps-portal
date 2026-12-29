@@ -7916,12 +7916,13 @@ function buildEFGroup(label,fromId,toId){
 function efClassOpts(selId){
   return '<option value="">All</option>'+(ALL_CLASSES||[]).filter(c=>c.is_active).sort((a,b)=>(a.sort_order||0)-(b.sort_order||0)).map(c=>'<option value="'+c.class_id+'"'+(c.class_id===selId?' selected':'')+'>'+esc(c.name)+'</option>').join('')
 }
-function efRenderRow(id,p,amount,unlocked,assessId,isNew){
+function efRenderRow(id,p,amount,unlocked,assessId,isNew,feeDeadline){
   return '<div style="border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:10px" id="efr_'+id+'">'
     +'<div class="form-row" style="margin-bottom:6px"><div class="fg"><label>From Class</label><select id="efc1_'+id+'" style="font-size:12px">'+efClassOpts(p.from)+'</select></div>'
     +'<div class="fg"><label>To Class</label><select id="efc2_'+id+'" style="font-size:12px">'+efClassOpts(p.to)+'</select></div>'
     +'<div class="fg"><label>Amount ₹ *</label><input type="number" inputmode="decimal" id="efa_'+id+'" value="'+(amount||'')+'"></div></div>'
     +'<div class="form-row" style="margin-bottom:0;align-items:center"><div class="fg"><label>Label</label><input id="efl_'+id+'" value="'+esc(p.label)+'" placeholder="e.g. Entry Fee" style="font-size:12px"></div>'
+    +'<div class="fg" style="max-width:150px"><label>Fee Deadline</label><input type="date" id="efd_'+id+'" value="'+esc(feeDeadline||'')+'" style="font-size:12px"></div>'
     +'<div style="display:flex;align-items:center;gap:8px"><span style="font-size:11px;color:var(--ink-soft)">Unlock</span><div class="switch '+(unlocked?'on':'')+'" id="efu_'+id+'" onclick="this.classList.toggle(\'on\')"></div></div>'
     +'<div style="display:flex;gap:5px">'
     +(isNew?'<button class="btn btn-dark btn-xs" onclick="createEF(\''+assessId+'\',\''+id+'\')">Add</button><button class="btn btn-ghost btn-xs" onclick="document.getElementById(\'efr_'+id+'\').remove()">×</button>'
@@ -7959,7 +7960,7 @@ function openEFSettings(){
   openSub('examfees','sub-ef-settings')
   $('efSettingsContent').innerHTML='<div class="page-head"><div><h2>Exam Fees — '+esc(a.name)+'</h2><p>Set different amounts for different class ranges. Teachers only see fees for their class.</p></div></div>'
     +'<div class="card" style="max-width:740px"><div id="efRows">'
-    +ef.map(f=>{const p=parseEFGroup(f.class_group);return efRenderRow(f.exam_fee_id,p,f.amount,f.is_collection_unlocked,a.assessment_id,false)}).join('')
+    +ef.map(f=>{const p=parseEFGroup(f.class_group);return efRenderRow(f.exam_fee_id,p,f.amount,f.is_collection_unlocked,a.assessment_id,false,f.fee_deadline)}).join('')
     +'</div><button class="btn btn-ghost btn-sm" style="margin-top:10px" onclick="addEFRow(\''+a.assessment_id+'\')">+ Add Fee Row</button></div>'
 }
 async function openEFFeeCollection(){
@@ -7990,7 +7991,7 @@ function openExamFees(){
   openSub('assessments','sub-assess-examfees')
   $('assessExamFeesContent').innerHTML='<div class="page-head"><div><h2>Exam Fees — '+esc(a.name)+'</h2><p>Set different amounts for different class ranges. Teachers only see fees for their class.</p></div></div>'
     +'<div class="card" style="max-width:740px"><div id="efRows">'
-    +ef.map(f=>{const p=parseEFGroup(f.class_group);return efRenderRow(f.exam_fee_id,p,f.amount,f.is_collection_unlocked,a.assessment_id,false)}).join('')
+    +ef.map(f=>{const p=parseEFGroup(f.class_group);return efRenderRow(f.exam_fee_id,p,f.amount,f.is_collection_unlocked,a.assessment_id,false,f.fee_deadline)}).join('')
     +'</div><button class="btn btn-ghost btn-sm" style="margin-top:10px" onclick="addEFRow(\''+a.assessment_id+'\')">+ Add Fee Row</button></div>'
 }
 
@@ -8634,7 +8635,7 @@ async function createEF(assessId,tid){
   if(!amt){toast('Amount required','error');return}
   const fromId=$('efc1_'+tid)?.value||'',toId=$('efc2_'+tid)?.value||''
   const grp=buildEFGroup(label,fromId,toId)
-  const{error}=await sb.from('exam_fees').insert({assessment_id:assessId,class_group:grp,amount:parseFloat(amt),is_collection_unlocked:$('efu_'+tid)?.classList.contains('on')})
+  const{error}=await sb.from('exam_fees').insert({assessment_id:assessId,class_group:grp,amount:parseFloat(amt),is_collection_unlocked:$('efu_'+tid)?.classList.contains('on'),fee_deadline:$('efd_'+tid)?.value||null})
   if(error){toast('Failed: '+error.message,'error');return}
   toast('Fee added','success');await refreshExamFees(assessId)
 }
@@ -8644,13 +8645,13 @@ async function refreshExamFees(assessId){
   if(window._assessMap?.[assessId]) window._assessMap[assessId].exam_fees=fees||[]
   if(window._efAssessMap?.[assessId]) window._efAssessMap[assessId].exam_fees=fees||[]
   const el=$('efRows'); if(!el) return
-  el.innerHTML=(fees||[]).map(f=>{const p=parseEFGroup(f.class_group);return efRenderRow(f.exam_fee_id,p,f.amount,f.is_collection_unlocked,assessId,false)}).join('')
+  el.innerHTML=(fees||[]).map(f=>{const p=parseEFGroup(f.class_group);return efRenderRow(f.exam_fee_id,p,f.amount,f.is_collection_unlocked,assessId,false,f.fee_deadline)}).join('')
 }
 async function saveEF(fid,assessId){
   const label=$('efl_'+fid)?.value?.trim()||''
   const fromId=$('efc1_'+fid)?.value||'',toId=$('efc2_'+fid)?.value||''
   const grp=buildEFGroup(label,fromId,toId)
-  const{error}=await sb.from('exam_fees').update({class_group:grp,amount:parseFloat($('efa_'+fid)?.value),is_collection_unlocked:$('efu_'+fid)?.classList.contains('on')}).eq('exam_fee_id',fid)
+  const{error}=await sb.from('exam_fees').update({class_group:grp,amount:parseFloat($('efa_'+fid)?.value),is_collection_unlocked:$('efu_'+fid)?.classList.contains('on'),fee_deadline:$('efd_'+fid)?.value||null}).eq('exam_fee_id',fid)
   if(error){toast('Failed: '+error.message,'error');return}
   toast('Saved','success');await refreshExamFees(assessId)
 }
