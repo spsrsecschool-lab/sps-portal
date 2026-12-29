@@ -3501,7 +3501,6 @@ async function _confirmAllocSave(btnEl){
 
       // Parallel prevBalance ops: group shortfalls by eid, then batch
       const sfAllocs=prevAllocs.filter(a=>a.source==='shortfall');
-      const ppAllocs=prevAllocs.filter(a=>a.source==='prevbal_payment');
       if(sfAllocs.length){
         const sfByEid={};
         sfAllocs.forEach(pa=>{sfByEid[pa.enrollment_id]=(sfByEid[pa.enrollment_id]||0)+Math.round(pa.amount*100)/100});
@@ -3511,16 +3510,10 @@ async function _confirmAllocSave(btnEl){
           return setPrevBalance(eid,cur+total);
         }));
       }
-      await Promise.all([
-        ...sfAllocs.map(pa=>{
+      await Promise.all(sfAllocs.map(pa=>{
           const amt=Math.round(pa.amount*100)/100;
           return addLedgerEntry(pa.enrollment_id, bundle.date, `Backlog shortfall: cash ${fmtINR(bundle.cashEntered)}, dues ${fmtINR(bundle.total)}, arrears ${fmtINR(amt)}`, amt, bundleID);
-        }),
-        ...ppAllocs.map(pa=>{
-          const amt=Math.round(pa.amount*100)/100;
-          return addLedgerEntry(pa.enrollment_id, bundle.date, `Backlog prev balance payment: cash ${fmtINR(bundle.cashEntered)}, dues ${fmtINR(bundle.total)}, paid ${fmtINR(amt)} toward arrears`, -amt, bundleID);
-        })
-      ]);
+        }));
     }
 
     const totalAllocs=activeBundles.reduce((s,b)=>s+b.allocs.length,0);
