@@ -732,6 +732,7 @@ let examFees = [];             // exam_fees rows (unlocked), + _assessmentName, 
 let miscFees = [];             // misc_fees rows (unlocked)
 let examFeePays = {};          // exam_fee_id + '_' + enrollment_id -> payment row
 let miscFeePays = {};          // misc_fee_id + '_' + enrollment_id -> payment row
+let affidavitPays = {};        // student_id -> affidavit payment row
 let activityLog = [];
 // fee_master is keyed on (class, stream). Nur-10th have no stream so they
 // live under '_'; 11th/12th get one entry per stream_id.
@@ -998,6 +999,7 @@ async function loadAll(){
       isNew:         e.is_new_admission,
       readmissionDate: e.readmission_date,
       rollNo:        e.roll_no,
+      affidavitRequired: e.students.affidavit_required===true,
       prevBalance:   pbMap[e.enrollment_id]||0,
       _pbId:         pbIdMap[e.enrollment_id]||null,
       prevBalanceLedger: lgMap[e.enrollment_id]||[],
@@ -1059,9 +1061,16 @@ async function loadAll(){
       const mfPayIds=miscFees.map(f=>f.misc_fee_id);
       const mfpRes=mfPayIds.length?await selectInChunks('misc_fee_payments','*','misc_fee_id',mfPayIds):{data:[]};
       miscFeePays={};(mfpRes.data||[]).forEach(p=>{miscFeePays[p.misc_fee_id+'_'+p.enrollment_id]=p});
+      // Affidavit payments
+      const affStuIds=students.filter(s=>s.affidavitRequired&&!s.relieved).map(s=>s.student_id);
+      affidavitPays={};
+      if(affStuIds.length){
+        const{data:affP}=await selectInChunks('student_affidavits','student_id,payment_collected,payment_amount,payment_date','student_id',affStuIds);
+        (affP||[]).forEach(a=>{if(a.payment_collected)affidavitPays[a.student_id]=a});
+      }
     }catch(exErr){
       console.warn('[fee] exam/misc fee load failed (non-fatal):',exErr);
-      examFees=[];miscFees=[];examFeePays={};miscFeePays={};
+      examFees=[];miscFees=[];examFeePays={};miscFeePays={};affidavitPays={};
     }
 
     // Activity log
@@ -1747,6 +1756,13 @@ async function refreshExtraFeePays(){
     ]);
     examFeePays={};(efpRes.data||[]).forEach(p=>{examFeePays[p.exam_fee_id+'_'+p.enrollment_id]=p});
     miscFeePays={};(mfpRes.data||[]).forEach(p=>{miscFeePays[p.misc_fee_id+'_'+p.enrollment_id]=p});
+    // Load affidavit payments for students with affidavit_required
+    const affStuIds=students.filter(s=>s.affidavitRequired&&!s.relieved).map(s=>s.student_id);
+    affidavitPays={};
+    if(affStuIds.length){
+      const{data:affPays}=await selectInChunks('student_affidavits','student_id,payment_collected,payment_amount,payment_date','student_id',affStuIds);
+      (affPays||[]).forEach(a=>{if(a.payment_collected)affidavitPays[a.student_id]=a});
+    }
   }catch(e){console.warn('[fee] refreshExtraFeePays failed:',e)}
 }
 
@@ -1769,10 +1785,17 @@ function extraFeesFor(stu,opts){
     amount:+f.amount||0, pay, assessmentDate:f._assessmentDate||null, unlocked:!!f.is_collection_unlocked})
   }
   const mfSource=all?miscFees:miscFees.filter(f=>f.is_collection_unlocked&&!f.is_archived)
-  const misc=mfSource.filter(f=>f.class_id===stu.class_id && (!f.section_id||f.section_id===stu.section_id)).map(f=>({
+  const misc=mfSource.filter(f=>f.fee_type!=='affidavit'&&f.class_id===stu.class_id && (!f.section_id||f.section_id===stu.section_id)).map(f=>({
     kind:'misc', id:f.misc_fee_id, name:f.name||'Misc Fee',
     amount:+f.amount||0, pay:miscFeePays[f.misc_fee_id+'_'+stu.enrollment_id]||null
   }));
+  // Affidavit fee — only for students with affidavit_required
+  const affFee=miscFees.find(f=>f.fee_type==='affidavit')
+  if(affFee&&stu.affidavitRequired){
+    const affPay=affidavitPays[stu.student_id]
+    misc.push({kind:'affidavit', id:affFee.misc_fee_id, name:'Affidavit Fee',
+      amount:+affFee.amount||0, pay:affPay?{status:'paid',amount:+affPay.payment_amount||+affFee.amount,paid_at:affPay.payment_date}:null})
+  }
   return [...exams,...misc];
 }
 function labelFromGroupFP(g){
@@ -1794,18 +1817,19 @@ function buildExtraFeesPanel(){
       +'<div style="padding:10px 14px;background:rgba(0,0,0,.02);font-weight:700;font-size:13px">'+esc(stu.name)+' <span style="color:var(--muted);font-weight:500">· '+esc(stu.cls)+'</span></div>'
       +'<div style="padding:6px 0">';
     fees.forEach(f=>{
-      const paid=f.pay?.is_paid;
-      const by=f.pay?.collected_by_type;
+      const isAff=f.kind==='affidavit';
+      const paid=isAff?(!!f.pay):f.pay?.is_paid;
+      const by=isAff?(paid?'admin':null):f.pay?.collected_by_type;
       let status,action;
       const mode=f.pay?.collection_mode;
       const paidAt=f.pay?.paid_at?new Date(f.pay.paid_at).toLocaleString('en-IN',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'}):'';
       const modeTag=mode?' <span style="font-size:10px;color:var(--muted)">('+mode+')</span>':'';
       const timeTag=paidAt?' <div style="font-size:10px;color:var(--muted)">'+paidAt+'</div>':'';
       const locked=f.kind==='exam'&&!f.unlocked
-      if(paid && by==='admin'){status='<span style="color:var(--muted);font-size:12px">✓ Paid via Admin'+modeTag+'</span>'+timeTag;action=locked?'':'<button class="btn btn-danger btn-sm" onclick="undoExtraFee(\''+f.kind+'\',\''+f.id+'\',\''+stu.enrollment_id+'\')">Undo</button>';}
+      if(paid && (by==='admin'||isAff)){status='<span style="color:var(--muted);font-size:12px">✓ Paid'+(isAff?'':' via Admin')+modeTag+'</span>'+timeTag;action=locked?'':'<button class="btn btn-danger btn-sm" onclick="undoExtraFee(\''+f.kind+'\',\''+f.id+'\',\''+stu.enrollment_id+'\',\''+stu.student_id+'\')">Undo</button>';}
       else if(paid && by==='teacher'){status='<span style="color:var(--success);font-size:12px">✓ Paid via Teacher'+modeTag+'</span>'+timeTag;action='<span style="color:var(--muted);font-size:11px">collected in class</span>';}
       else if(locked){status='<span style="color:var(--muted);font-size:12px">Collection Closed</span>';action='';}
-      else{status='<span style="color:var(--danger);font-size:12px">Pending</span>';action='<button class="btn btn-success btn-sm" onclick="collectExtraFee(\''+f.kind+'\',\''+f.id+'\',\''+stu.enrollment_id+'\','+f.amount+')">Collect ₹'+f.amount+'</button>';}
+      else{status='<span style="color:var(--danger);font-size:12px">Pending</span>';action='<button class="btn btn-success btn-sm" onclick="collectExtraFee(\''+f.kind+'\',\''+f.id+'\',\''+stu.enrollment_id+'\','+f.amount+',\''+stu.student_id+'\')">Collect ₹'+f.amount+'</button>';}
       html+='<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 14px;border-top:1px solid var(--border)">'
         +'<div style="min-width:0"><div style="font-size:13px;font-weight:600">'+esc(f.name)+' <span style="color:var(--muted);font-weight:500">(₹'+f.amount+')</span></div><div style="margin-top:2px">'+status+'</div></div>'
         +'<div style="flex-shrink:0">'+action+'</div></div>';
@@ -1815,9 +1839,16 @@ function buildExtraFeesPanel(){
   el.innerHTML=html||'<p style="color:var(--muted);font-size:13px;padding:8px">No exam or misc fees apply to this family.</p>';
 }
 
-async function collectExtraFee(kind, feeId, enrollmentId, amount){
+async function collectExtraFee(kind, feeId, enrollmentId, amount, studentId){
   const mode=await showConfirm('Collection Mode','How was this fee collected?',[],'Offline (Cash)','Online (UPI/Bank)');
   const collectionMode=mode?'offline':'online';
+  if(kind==='affidavit'){
+    const{error}=await sb.from('student_affidavits').update({payment_collected:true,payment_amount:+amount,payment_date:new Date().toISOString().slice(0,10)}).eq('student_id',studentId);
+    if(error){toast('Failed: '+error.message);return;}
+    affidavitPays[studentId]={payment_collected:true,payment_amount:+amount,payment_date:new Date().toISOString().slice(0,10)};
+    toast('Affidavit fee ₹'+amount+' collected ('+collectionMode+') ✓');
+    buildExtraFeesPanel();return;
+  }
   const table=kind==='exam'?'exam_fee_payments':'misc_fee_payments';
   const idCol=kind==='exam'?'exam_fee_id':'misc_fee_id';
   const row={[idCol]:feeId,enrollment_id:enrollmentId,is_paid:true,is_waived:false,waived_amount:0,not_appearing:false,collected_by_type:'admin',collected_by_id:(ME||'admin'),paid_at:new Date().toISOString(),collection_mode:collectionMode};
@@ -1829,7 +1860,14 @@ async function collectExtraFee(kind, feeId, enrollmentId, amount){
   buildExtraFeesPanel();
 }
 
-async function undoExtraFee(kind, feeId, enrollmentId){
+async function undoExtraFee(kind, feeId, enrollmentId, studentId){
+  if(kind==='affidavit'){
+    const{error}=await sb.from('student_affidavits').update({payment_collected:false,payment_amount:null,payment_date:null}).eq('student_id',studentId);
+    if(error){toast('Failed: '+error.message);return;}
+    delete affidavitPays[studentId];
+    toast('Affidavit payment reversed');
+    buildExtraFeesPanel();return;
+  }
   const table=kind==='exam'?'exam_fee_payments':'misc_fee_payments';
   const idCol=kind==='exam'?'exam_fee_id':'misc_fee_id';
   const row={[idCol]:feeId,enrollment_id:enrollmentId,is_paid:false,is_waived:false,waived_amount:0,not_appearing:false,collected_by_type:null,collected_by_id:null,paid_at:null,collection_mode:null};

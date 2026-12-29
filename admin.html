@@ -993,10 +993,19 @@ tbody tr:hover td{background:var(--lav-50)}
           <div class="fg" style="max-width:220px"><label>Search</label><input type="text" id="affSearch" placeholder="Name, father..." oninput="filterAffCards()"></div>
           <div class="fg" style="max-width:160px"><label>Status</label><select id="affStatusFilter" onchange="loadAffidavitTab()"><option value="">All</option><option value="pending">Pending</option><option value="details_entered">Details Entered</option><option value="generated">Generated</option><option value="uploaded">Uploaded</option><option value="completed">Completed</option></select></div>
         </div>
-        <div id="affStats" style="display:flex;gap:10px;margin-bottom:16px;flex-wrap:wrap">
+        <div style="display:flex;gap:10px;margin-bottom:16px;flex-wrap:wrap;align-items:stretch">
           <div class="card" style="flex:1;min-width:120px;padding:14px;text-align:center"><div id="affStatTotal" style="font-size:22px;font-weight:800;color:var(--ink)">—</div><div style="font-size:11px;color:var(--ink-soft);margin-top:3px">Total Required</div></div>
           <div class="card" style="flex:1;min-width:120px;padding:14px;text-align:center"><div id="affStatPending" style="font-size:22px;font-weight:800;color:#EF4444">—</div><div style="font-size:11px;color:var(--ink-soft);margin-top:3px">Pending</div></div>
           <div class="card" style="flex:1;min-width:120px;padding:14px;text-align:center"><div id="affStatDone" style="font-size:22px;font-weight:800;color:#22C55E">—</div><div style="font-size:11px;color:var(--ink-soft);margin-top:3px">Completed</div></div>
+          <div class="card" style="flex:1;min-width:160px;padding:14px;text-align:center">
+            <div style="font-size:11px;color:var(--ink-soft);margin-bottom:6px;font-weight:600">Affidavit Fee Amount</div>
+            <div style="display:flex;align-items:center;gap:6px;justify-content:center">
+              <span style="font-size:14px;font-weight:700;color:var(--ink)">₹</span>
+              <input type="number" id="affFeeAmount" style="width:70px;text-align:center;font-size:16px;font-weight:800;border:1.5px solid var(--line);border-radius:8px;padding:4px 8px;outline:none" placeholder="100" min="0">
+              <button class="btn btn-primary btn-sm" onclick="saveAffFeeAmount()" style="font-size:11px;padding:4px 10px">Set</button>
+            </div>
+            <div id="affFeeStatus" style="font-size:10px;color:var(--ink-soft);margin-top:4px"></div>
+          </div>
         </div>
         <div id="affBody"><div class="loading-row"><div class="spinner"></div></div></div>
       </div>
@@ -5441,6 +5450,11 @@ async function loadAffSections(){
 }
 async function loadAffidavitTab(){
   populateAffClassFilter()
+  // Load existing affidavit fee amount
+  const{data:affMisc}=await sb.from('misc_fees').select('misc_fee_id,amount').eq('session_id',SESS?.session_id||'').eq('fee_type','affidavit').limit(1).maybeSingle()
+  const affInput=$('affFeeAmount'),affStatus=$('affFeeStatus')
+  if(affMisc&&affInput){affInput.value=affMisc.amount||'';if(affStatus)affStatus.textContent='Fee set — visible in Fee Portal'}
+  else if(affInput&&!affInput.value){if(affStatus)affStatus.textContent='Not set yet'}
   const classId=$('affClassFilter')?.value||''
   const sectionId=$('affSectionFilter')?.value||''
   const statusF=$('affStatusFilter')?.value||''
@@ -5538,6 +5552,21 @@ async function toggleAffPayment(studentId,btn){
     btn.style.background='#DEF7EC';btn.style.color='#065F46';btn.style.border='1px solid #A7F3D0';btn.textContent='Paid — ₹'+amt
     showToast('Payment of ₹'+amt+' recorded','success')
   }
+}
+async function saveAffFeeAmount(){
+  const inp=$('affFeeAmount'),status=$('affFeeStatus')
+  const amt=parseFloat(inp?.value)
+  if(!amt||amt<=0){showToast('Enter a valid amount','error');return}
+  const{data:existing}=await sb.from('misc_fees').select('misc_fee_id').eq('session_id',SESS?.session_id||'').eq('fee_type','affidavit').limit(1).maybeSingle()
+  if(existing){
+    const{error}=await sb.from('misc_fees').update({amount:amt}).eq('misc_fee_id',existing.misc_fee_id)
+    if(error){showToast('Failed: '+error.message,'error');return}
+  } else {
+    const{error}=await sb.from('misc_fees').insert({session_id:SESS?.session_id||'',name:'Affidavit Fee',amount:amt,is_collection_unlocked:true,created_by:ME||'admin',fee_type:'affidavit',class_id:null,section_id:null})
+    if(error){showToast('Failed: '+error.message,'error');return}
+  }
+  if(status)status.textContent='Fee set — visible in Fee Portal'
+  showToast('Affidavit fee set to ₹'+amt,'success')
 }
 
 async function openAffDetailsForm(studentId, enrollmentId){
