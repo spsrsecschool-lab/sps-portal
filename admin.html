@@ -5889,7 +5889,7 @@ async function openEditDemoModal(){
     '<div style="font-size:11px;font-weight:700;text-transform:uppercase;color:var(--ink-soft);letter-spacing:.06em;margin-bottom:10px">Demographics</div>'+
     '<div class="form-row"><div class="fg"><label>Student Name (as per AADHAR) *</label><input id="ed_name" value="'+esc(s.full_name||'')+'"></div></div>'+
     '<div class="form-row"><div class="fg"><label>Father\'s Name (as per AADHAR) *</label><input id="ed_father" value="'+esc(s.father_name||'')+'"></div><div class="fg"><label>Mother\'s Name (as per AADHAR)</label><input id="ed_mother" value="'+esc(s.mother_name||'')+'"></div></div>'+
-    '<div class="form-row"><div class="fg"><label>Date of Birth</label><input type="date" id="ed_dob" value="'+esc(s.dob||'')+'"></div><div class="fg"><label>Admission Date</label><input type="date" id="ed_admdate" value="'+esc(s.admission_date||'')+'"></div></div>'+
+    '<div class="form-row"><div class="fg"><label>Date of Birth</label><input type="date" id="ed_dob" value="'+esc(s.dob||'')+'"></div><div class="fg"><label>Admission Date (Session)</label><input type="date" id="ed_admdate" value="'+esc(s.admission_date||'')+'"></div><div class="fg"><label>MIS Admission Date</label><input type="date" id="ed_misadmdate" value="'+esc(s.mis_admission_date||'')+'"></div></div>'+
     '<div class="form-row"><div class="fg"><label>Phone</label><input id="ed_phone" inputmode="numeric" value="'+esc(s.phone||'')+'"></div><div class="fg"><label>Alternate Phone</label><input id="ed_altphone" inputmode="numeric" value="'+esc(s.alt_phone||'')+'"></div></div>'+
     '<div class="form-row"><div class="fg"><label>Aadhar No.</label><input id="ed_aadhar" inputmode="numeric" value="'+esc(s.aadhar_no||'')+'"></div><div class="fg"><label>Family Code</label><div style="display:flex;gap:6px"><input id="ed_family" value="'+esc(s.family_code||'')+'" style="flex:1"><button type="button" class="btn btn-ghost btn-sm" title="Generate a new, unused family code" onclick="edGenerateFamilyCode()">New</button></div></div></div>'+
     '<div class="form-row"><div class="fg"><label>SRN (10-digit)</label><input id="ed_srn" inputmode="numeric" maxlength="10" value="'+esc(s.srn||'')+'" placeholder="e.g. 1234567890"></div></div>'+
@@ -6073,6 +6073,7 @@ async function saveEditDemo(){
     mother_name:$('ed_mother')?.value?.trim()||null,
     dob:$('ed_dob')?.value||null,
     admission_date:$('ed_admdate')?.value||null,
+    mis_admission_date:$('ed_misadmdate')?.value||null,
     phone:$('ed_phone')?.value?.trim()||null,
     alt_phone:$('ed_altphone')?.value?.trim()||null,
     aadhar_no:$('ed_aadhar')?.value?.trim()||null,
@@ -14553,7 +14554,7 @@ const _dlBuild={}
 // ── Student Master ──
 _dlBuild.student_master=async function(){
   const sid=_dlSess(),cid=_dlClass(),secId=_dlSec(),statusF=_dlStatus()
-  let q=sb.from('student_enrollments').select('enrollment_id,roll_no,s_no,status,relieved,relieved_date,is_new_admission,readmission_date,tuition_override,annual_override,students(student_id,full_name,father_name,mother_name,dob,phone,alt_phone,address,admission_date,family_code,photo_url,aadhar_no,srn,pen,apaar_id,gender,admission_number),classes(name),class_sections(name),streams(name)')
+  let q=sb.from('student_enrollments').select('enrollment_id,roll_no,s_no,status,relieved,relieved_date,is_new_admission,readmission_date,tuition_override,annual_override,students(student_id,full_name,father_name,mother_name,dob,phone,alt_phone,address,admission_date,mis_admission_date,family_code,photo_url,aadhar_no,srn,pen,apaar_id,gender,admission_number),classes(name),class_sections(name),streams(name)')
     .eq('session_id',sid)
   if(cid)q=q.eq('class_id',cid)
   if(secId)q=q.eq('section_id',secId)
@@ -14582,11 +14583,11 @@ _dlBuild.student_master=async function(){
       })
     }
   }
-  const hdr=['Student ID','SRN','PEN','APAAR ID','Admission No','Gender','S.No','Roll','Student Name (as per AADHAR)','Father\'s Name (as per AADHAR)','Mother\'s Name (as per AADHAR)','DOB','Class','Section','Stream','Phone','Alt Phone','Address','Admission Date','Family Code','Status','Relieved','Relieved Date','New Admission','Readmission Date','Tuition Override','Annual Override','Aadhaar','Aadhaar Uploaded','Birth Certificate Uploaded','Family ID Uploaded','Photo URL']
+  const hdr=['Student ID','SRN','PEN','APAAR ID','Admission No','Gender','S.No','Roll','Student Name (as per AADHAR)','Father\'s Name (as per AADHAR)','Mother\'s Name (as per AADHAR)','DOB','Class','Section','Stream','Phone','Alt Phone','Address','Admission Date (Session)','MIS Admission Date','Family Code','Status','Relieved','Relieved Date','New Admission','Readmission Date','Tuition Override','Annual Override','Aadhaar','Aadhaar Uploaded','Birth Certificate Uploaded','Family ID Uploaded','Photo URL']
   const rows=[_csvRow(hdr)]
   all.forEach(e=>{
     const s=e.students||{}
-    rows.push(_csvRow([s.student_id,_csvText(s.srn),_csvText(s.pen),_csvText(s.apaar_id),s.admission_number,s.gender,e.s_no,e.roll_no,s.full_name,s.father_name,s.mother_name,s.dob,e.classes?.name,e.class_sections?.name,e.streams?.name,_csvText(s.phone),_csvText(s.alt_phone),s.address,s.admission_date,s.family_code,e.status,e.relieved?'Yes':'No',e.relieved_date,e.is_new_admission?'Yes':'No',e.readmission_date,e.tuition_override,e.annual_override,_csvText(s.aadhar_no),aadharSet.has(s.student_id)?'Yes':'No',birthCertSet.has(s.student_id)?'Yes':'No',familyIdSet.has(s.student_id)?'Yes':'No',s.photo_url]))
+    rows.push(_csvRow([s.student_id,_csvText(s.srn),_csvText(s.pen),_csvText(s.apaar_id),s.admission_number,s.gender,e.s_no,e.roll_no,s.full_name,s.father_name,s.mother_name,s.dob,e.classes?.name,e.class_sections?.name,e.streams?.name,_csvText(s.phone),_csvText(s.alt_phone),s.address,s.admission_date,s.mis_admission_date,s.family_code,e.status,e.relieved?'Yes':'No',e.relieved_date,e.is_new_admission?'Yes':'No',e.readmission_date,e.tuition_override,e.annual_override,_csvText(s.aadhar_no),aadharSet.has(s.student_id)?'Yes':'No',birthCertSet.has(s.student_id)?'Yes':'No',familyIdSet.has(s.student_id)?'Yes':'No',s.photo_url]))
   })
   return rows
 }
