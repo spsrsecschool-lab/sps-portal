@@ -3322,22 +3322,7 @@ async function toggleExamFee(enrollmentId, feeId, markPaid){
   if(markPaid){
     const stu=(CLASS_STUDENTS||[]).find(s=>s.enrollment_id===enrollmentId)
     logActivity('exam_fee_collected', TEACHER.full_name+' collected exam fee ('+collectionMode+') for '+(stu?.students?.full_name||'a student')+' ('+myClassLabel()+')')
-    // Check if this fee was moved to previous balance — if so, subtract
-    const ef=window._currentEFRows?.find(f=>f.exam_fee_id===feeId)
-    if(ef){
-      const src='Exam Fee: '+(ef._assessName||'Exam Fee')
-      const{data:ledger}=await sb.from('prev_balance_ledger').select('ledger_id,amount').eq('enrollment_id',enrollmentId).eq('source',src)
-      if(ledger&&ledger.length>0){
-        const movedAmt=ledger.reduce((s,l)=>s+l.amount,0)
-        if(movedAmt>0){
-          const{data:pb}=await sb.from('previous_balances').select('prev_balance_id,amount').eq('enrollment_id',enrollmentId).maybeSingle()
-          if(pb){
-            await sb.from('previous_balances').update({amount:Math.max(0,pb.amount-movedAmt)}).eq('prev_balance_id',pb.prev_balance_id)
-          }
-          await sb.from('prev_balance_ledger').insert({enrollment_id:enrollmentId,entry_date:new Date().toISOString().slice(0,10),source:src+' (Collected)',amount:-movedAmt})
-        }
-      }
-    }
+    // Overdue exam fees are tracked in-memory in fee portal (no DB prev balance changes needed)
   }
   loadExamFees()
 }
