@@ -1775,7 +1775,18 @@ async function autoMoveOverdueExamFees(){
   // Find all overdue exam fees (deadline passed)
   const overdueFees=examFees.filter(f=>f._deadline&&f._deadline.slice(0,10)<today)
   if(!overdueFees.length)return
-  // Check which students owe each overdue fee and haven't paid
+  // Group overdue fees by assessment_id for cross-row payment lookup
+  const feesByAssess={}
+  overdueFees.forEach(f=>{(feesByAssess[f.assessment_id]=feesByAssess[f.assessment_id]||[]).push(f)})
+  // Check if student paid ANY fee row for an assessment
+  function hasPaidAssessment(assessId,enrollmentId){
+    const rows=feesByAssess[assessId]||[]
+    for(const r of rows){
+      const p=examFeePays[r.exam_fee_id+'_'+enrollmentId]
+      if(p&&(p.is_paid||p.is_waived||p.not_appearing))return true
+    }
+    return false
+  }
   // Dedup by assessment: same logic as extraFeesFor — one fee per assessment per student
   const activeStu=students.filter(s=>!s.relieved&&s.status==='active')
   const toMove=[]
@@ -1787,9 +1798,9 @@ async function autoMoveOverdueExamFees(){
       const classIds=feeClassIds.length?feeClassIds:(f._classIds||[])
       if(!classIds.includes(stu.class_id))continue
       seenAssess.add(f.assessment_id)
+      // Check if student paid ANY fee row for this assessment (not just this one)
+      if(hasPaidAssessment(f.assessment_id,stu.enrollment_id))continue
       const key=f.exam_fee_id+'_'+stu.enrollment_id
-      const pay=examFeePays[key]
-      if(pay&&(pay.is_paid||pay.is_waived||pay.not_appearing))continue
       toMove.push({feeId:f.exam_fee_id,enrollmentId:stu.enrollment_id,amount:+f.amount||0,name:f._assessmentName||'Exam Fee',key})
     }
   }
