@@ -733,10 +733,7 @@ let miscFees = [];             // misc_fees rows (unlocked)
 let examFeePays = {};          // exam_fee_id + '_' + enrollment_id -> payment row
 let miscFeePays = {};          // misc_fee_id + '_' + enrollment_id -> payment row
 let affidavitPays = {};        // student_id -> affidavit payment row
-let _movedToPrevBal = {};      // exam_fee_id + '_' + enrollment_id -> true (moved to prev balance)
-let _overdueExamFeeAmounts = {}; // enrollment_id -> total overdue exam fee amount (in-memory only)
-// Effective prev balance = DB amount + overdue exam fee amounts (no DB writes)
-function effectivePrevBal(stu){ return (parseFloat(stu.prevBalance||0)) + (_overdueExamFeeAmounts[stu.enrollment_id]||0) }
+function effectivePrevBal(stu){ return parseFloat(stu.prevBalance||0) }
 let activityLog = [];
 // fee_master is keyed on (class, stream). Nur-10th have no stream so they
 // live under '_'; 11th/12th get one entry per stream_id.
@@ -1076,9 +1073,6 @@ async function loadAll(){
       console.warn('[fee] exam/misc fee load failed (non-fatal):',exErr);
       examFees=[];miscFees=[];examFeePays={};miscFeePays={};affidavitPays={};
     }
-
-    // Calculate overdue exam fee amounts (in-memory only, no DB writes)
-    calcOverdueExamFees();
 
     // Activity log
     const {data:al}=await sb.from('activity_log').select('*').eq('action_type','fee')
@@ -1617,26 +1611,6 @@ function refreshFamilyDues(){
     } else if(parseFloat(stu.prevBalance||0)>0){
       prevLedger.push({date:'—',source:'Opening balance (no breakdown available)',amt:parseFloat(stu.prevBalance||0),stuName:stu.name,bundleID:'—'});
     }
-    // Add overdue exam fee entries (in-memory, not from DB)
-    const overdueAmt=_overdueExamFeeAmounts[stu.enrollment_id]||0;
-    if(overdueAmt>0){
-      const today=new Date().toISOString().slice(0,10);
-      const overdueFees=examFees.filter(f=>f._deadline&&f._deadline.slice(0,10)<today);
-      const feesByAssess={};overdueFees.forEach(f=>{(feesByAssess[f.assessment_id]=feesByAssess[f.assessment_id]||[]).push(f)});
-      const seenA=new Set();
-      for(const f of overdueFees){
-        if(seenA.has(f.assessment_id))continue;
-        const cids=(f._feeClassIds||[]).length?(f._feeClassIds):(f._classIds||[]);
-        if(!cids.includes(stu.class_id))continue;
-        seenA.add(f.assessment_id);
-        let paid=false;
-        for(const r of (feesByAssess[f.assessment_id]||[])){
-          const p=examFeePays[r.exam_fee_id+'_'+stu.enrollment_id];
-          if(p&&(p.is_paid||p.is_waived||p.not_appearing)){paid=true;break}
-        }
-        if(!paid) prevLedger.push({date:'Overdue',source:`Exam Fee: ${f._assessmentName||'Exam'} (moved to prev balance)`,amt:+f.amount||0,stuName:stu.name,bundleID:'—',isOverdueExamFee:true});
-      }
-    }
   });
   const eids=activeSiblings.map(s=>s.enrollment_id);
   const prevPayments=payments.filter(p=>eids.includes(p.enrollment_id)&&p.month===HEAD_PREV&&(p.prev||0)>0);
@@ -1790,41 +1764,7 @@ async function refreshExtraFeePays(){
       const{data:affPays}=await selectInChunks('student_affidavits','student_id,payment_collected,payment_amount,payment_date','student_id',affStuIds);
       (affPays||[]).forEach(a=>{if(a.payment_collected)affidavitPays[a.student_id]=a});
     }
-    calcOverdueExamFees();
   }catch(e){console.warn('[fee] refreshExtraFeePays failed:',e)}
-}
-
-function calcOverdueExamFees(){
-  const today=new Date().toISOString().slice(0,10)
-  _movedToPrevBal={}
-  _overdueExamFeeAmounts={}
-  const overdueFees=examFees.filter(f=>f._deadline&&f._deadline.slice(0,10)<today)
-  if(!overdueFees.length)return
-  const feesByAssess={}
-  overdueFees.forEach(f=>{(feesByAssess[f.assessment_id]=feesByAssess[f.assessment_id]||[]).push(f)})
-  function hasPaidAssessment(assessId,enrollmentId){
-    const rows=feesByAssess[assessId]||[]
-    for(const r of rows){
-      const p=examFeePays[r.exam_fee_id+'_'+enrollmentId]
-      if(p&&(p.is_paid||p.is_waived||p.not_appearing))return true
-    }
-    return false
-  }
-  const activeStu=students.filter(s=>!s.relieved&&s.status==='active')
-  for(const stu of activeStu){
-    const seenAssess=new Set()
-    for(const f of overdueFees){
-      if(seenAssess.has(f.assessment_id))continue
-      const feeClassIds=f._feeClassIds||[]
-      const classIds=feeClassIds.length?feeClassIds:(f._classIds||[])
-      if(!classIds.includes(stu.class_id))continue
-      seenAssess.add(f.assessment_id)
-      if(hasPaidAssessment(f.assessment_id,stu.enrollment_id))continue
-      const key=f.exam_fee_id+'_'+stu.enrollment_id
-      _movedToPrevBal[key]=true
-      _overdueExamFeeAmounts[stu.enrollment_id]=(_overdueExamFeeAmounts[stu.enrollment_id]||0)+(+f.amount||0)
-    }
-  }
 }
 
 // Which exam fees apply to a student? Those whose assessment includes the
@@ -1843,10 +1783,8 @@ function extraFeesFor(stu,opts){
     const lookupKey=f.exam_fee_id+'_'+stu.enrollment_id
     const pay=examFeePays[lookupKey]||null
     const deadlinePassed=f._deadline&&f._deadline.slice(0,10)<new Date().toISOString().slice(0,10)
-    const movedKey=f.exam_fee_id+'_'+stu.enrollment_id
-    const movedToPB=!!_movedToPrevBal[movedKey]
     exams.push({kind:'exam', id:f.exam_fee_id, name:f._assessmentName+(labelFromGroupFP(f.class_group)&&labelFromGroupFP(f.class_group)!=='Fee'?' — '+labelFromGroupFP(f.class_group):''),
-    amount:+f.amount||0, pay, assessmentDate:f._assessmentDate||null, unlocked:!!f.is_collection_unlocked, feeDeadline:f._deadline||null, deadlinePassed, movedToPrevBal:movedToPB})
+    amount:+f.amount||0, pay, assessmentDate:f._assessmentDate||null, unlocked:!!f.is_collection_unlocked, feeDeadline:f._deadline||null, deadlinePassed})
   }
   const mfSource=all?miscFees:miscFees.filter(f=>f.is_collection_unlocked&&!f.is_archived)
   const misc=mfSource.filter(f=>f.fee_type!=='affidavit'&&f.class_id===stu.class_id && (!f.section_id||f.section_id===stu.section_id)).map(f=>({
@@ -1893,7 +1831,6 @@ function buildExtraFeesPanel(){
       if(paid && (by==='admin'||isAff)){status='<span style="color:var(--muted);font-size:12px">✓ Paid'+(isAff?'':' via Admin')+modeTag+'</span>'+timeTag;action=locked?'':'<button class="btn btn-danger btn-sm" onclick="undoExtraFee(\''+f.kind+'\',\''+f.id+'\',\''+stu.enrollment_id+'\',\''+stu.student_id+'\')">Undo</button>';}
       else if(paid && by==='teacher'){status='<span style="color:var(--success);font-size:12px">✓ Paid via Teacher'+modeTag+'</span>'+timeTag;action='<span style="color:var(--muted);font-size:11px">collected in class</span>';}
       else if(locked){status='<span style="color:var(--muted);font-size:12px">Collection Closed</span>';action='';}
-      else if(f.movedToPrevBal){status='<span style="color:#b45309;font-size:12px">⚠ Moved to Previous Balance</span>';action='<button class="btn btn-success btn-sm" onclick="collectMovedExamFee(\''+f.id+'\',\''+stu.enrollment_id+'\','+f.amount+',\''+stu.student_id+'\',\''+esc(f.name)+'\')">Collect ₹'+f.amount+'</button>';}
       else{status='<span style="color:var(--danger);font-size:12px">Pending</span>';action='<button class="btn btn-success btn-sm" onclick="collectExtraFee(\''+f.kind+'\',\''+f.id+'\',\''+stu.enrollment_id+'\','+f.amount+',\''+stu.student_id+'\')">Collect ₹'+f.amount+'</button>';}
       html+='<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 14px;border-top:1px solid var(--border)">'
         +'<div style="min-width:0"><div style="font-size:13px;font-weight:600">'+esc(f.name)+' <span style="color:var(--muted);font-weight:500">(₹'+f.amount+')</span></div><div style="margin-top:2px">'+status+'</div></div>'
@@ -1944,21 +1881,6 @@ async function undoExtraFee(kind, feeId, enrollmentId, studentId){
   buildExtraFeesPanel();
 }
 
-async function collectMovedExamFee(feeId,enrollmentId,amount,studentId,feeName){
-  const mode=await showConfirm('Collection Mode','How was this fee collected?',[],'Offline (Cash)','Online (UPI/Bank)');
-  const collectionMode=mode?'offline':'online';
-  // Collect the exam fee (no DB prev balance changes — overdue amounts are in-memory only)
-  const row={exam_fee_id:feeId,enrollment_id:enrollmentId,is_paid:true,is_waived:false,waived_amount:0,not_appearing:false,collected_by_type:'admin',collected_by_id:(ME||'admin'),paid_at:new Date().toISOString(),collection_mode:collectionMode};
-  const{error}=await sb.from('exam_fee_payments').upsert(row,{onConflict:'exam_fee_id,enrollment_id'});
-  if(error){toast('Failed: '+error.message);return;}
-  examFeePays[feeId+'_'+enrollmentId]=row;
-  // Recalculate overdue amounts (in-memory)
-  delete _movedToPrevBal[feeId+'_'+enrollmentId];
-  calcOverdueExamFees();
-  toast('Collected ₹'+amount+' ('+collectionMode+') ✓');
-  buildExtraFeesPanel();
-  refreshFamilyDues();
-}
 
 function isMonthFullyPaid(stu,month){
   const mi=MONTHS.indexOf(month)
@@ -2869,10 +2791,8 @@ function renderProfileFields(stu,edit){
           const eld=getEldestOfFamily(stu.walletCode);
           return `<div class="field-val" style="color:var(--muted);font-size:11.5px;font-style:italic">Family balance is tracked under <b>${esc(eld?.name||'the eldest sibling')}</b> — see their profile.</div>`;
         }
-        const overdueAmt=_overdueExamFeeAmounts[stu.enrollment_id]||0;
-        const overdueNote=overdueAmt>0?` <span style="color:#b45309;font-size:10px">(incl. ₹${overdueAmt.toLocaleString('en-IN')} overdue exam fees)</span>`:'';
-        return edit?`<input type="number" inputmode="decimal" id="pf_prevBalance" value="${stu.prevBalance||0}" class="editable">${overdueNote}`
-                   :`<div class="field-val mono">${fmtINR(effectivePrevBal(stu))}${overdueNote}</div>`;
+        return edit?`<input type="number" inputmode="decimal" id="pf_prevBalance" value="${stu.prevBalance||0}" class="editable">`
+                   :`<div class="field-val mono">${fmtINR(effectivePrevBal(stu))}</div>`;
       })()}
     </div>`;
 
