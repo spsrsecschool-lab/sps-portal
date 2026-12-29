@@ -1042,13 +1042,13 @@ async function loadAll(){
       if(efErr)throw efErr;
       const efIds=[...new Set((efRows||[]).map(f=>f.assessment_id).filter(Boolean))];
       const{data:acRows}=efIds.length?await sb.from('assessment_classes').select('assessment_id,class_id').in('assessment_id',efIds):{data:[]};
-      const{data:asmtRows}=efIds.length?await sb.from('assessments').select('assessment_id,name,created_at').in('assessment_id',efIds):{data:[]};
-      const asmtName={},asmtDate={};(asmtRows||[]).forEach(a=>{asmtName[a.assessment_id]=a.name;asmtDate[a.assessment_id]=a.created_at});
+      const{data:asmtRows}=efIds.length?await sb.from('assessments').select('assessment_id,name,created_at,submission_deadline').in('assessment_id',efIds):{data:[]};
+      const asmtName={},asmtDate={},asmtDeadline={};(asmtRows||[]).forEach(a=>{asmtName[a.assessment_id]=a.name;asmtDate[a.assessment_id]=a.created_at;asmtDeadline[a.assessment_id]=a.submission_deadline});
       const classesByAssess={};(acRows||[]).forEach(r=>{(classesByAssess[r.assessment_id]=classesByAssess[r.assessment_id]||[]).push(r.class_id)});
       examFees=(efRows||[]).map(f=>{
         let feeClassIds=[];
         try{const o=JSON.parse(f.class_group);feeClassIds=o.class_ids||[]}catch(e){}
-        return{...f,_assessmentName:asmtName[f.assessment_id]||'Assessment',_assessmentDate:asmtDate[f.assessment_id]||null,_classIds:classesByAssess[f.assessment_id]||[],_feeClassIds:feeClassIds};
+        return{...f,_assessmentName:asmtName[f.assessment_id]||'Assessment',_assessmentDate:asmtDate[f.assessment_id]||null,_deadline:asmtDeadline[f.assessment_id]||null,_classIds:classesByAssess[f.assessment_id]||[],_feeClassIds:feeClassIds};
       });
 
       // Misc fees: unlocked ones for this session (already carry class_id/section_id).
@@ -1735,14 +1735,14 @@ async function refreshExtraFeePays(){
       const efIds=[...new Set(efRows.map(f=>f.assessment_id).filter(Boolean))];
       const[acRes,asmtRes]=await Promise.all([
         efIds.length?sb.from('assessment_classes').select('assessment_id,class_id').in('assessment_id',efIds):{data:[]},
-        efIds.length?sb.from('assessments').select('assessment_id,name,created_at').in('assessment_id',efIds):{data:[]}
+        efIds.length?sb.from('assessments').select('assessment_id,name,created_at,submission_deadline').in('assessment_id',efIds):{data:[]}
       ]);
-      const asmtName={},asmtDate={};(asmtRes.data||[]).forEach(a=>{asmtName[a.assessment_id]=a.name;asmtDate[a.assessment_id]=a.created_at});
+      const asmtName={},asmtDate={},asmtDeadline={};(asmtRes.data||[]).forEach(a=>{asmtName[a.assessment_id]=a.name;asmtDate[a.assessment_id]=a.created_at;asmtDeadline[a.assessment_id]=a.submission_deadline});
       const classesByAssess={};(acRes.data||[]).forEach(r=>{(classesByAssess[r.assessment_id]=classesByAssess[r.assessment_id]||[]).push(r.class_id)});
       examFees=efRows.map(f=>{
         let feeClassIds=[];
         try{const o=JSON.parse(f.class_group);feeClassIds=o.class_ids||[]}catch(e){}
-        return{...f,_assessmentName:asmtName[f.assessment_id]||'Assessment',_assessmentDate:asmtDate[f.assessment_id]||null,_classIds:classesByAssess[f.assessment_id]||[],_feeClassIds:feeClassIds};
+        return{...f,_assessmentName:asmtName[f.assessment_id]||'Assessment',_assessmentDate:asmtDate[f.assessment_id]||null,_deadline:asmtDeadline[f.assessment_id]||null,_classIds:classesByAssess[f.assessment_id]||[],_feeClassIds:feeClassIds};
       });
     }
     // Re-fetch misc fees
@@ -1773,7 +1773,7 @@ async function autoMoveOverdueExamFees(){
   const today=new Date().toISOString().slice(0,10)
   _movedToPrevBal={}
   // Find all overdue exam fees (deadline passed)
-  const overdueFees=examFees.filter(f=>f.fee_deadline&&f.fee_deadline<today)
+  const overdueFees=examFees.filter(f=>f._deadline&&f._deadline.slice(0,10)<today)
   if(!overdueFees.length)return
   // Check which students owe each overdue fee and haven't paid
   const activeStu=students.filter(s=>!s.relieved&&s.status==='active')
@@ -1839,11 +1839,11 @@ function extraFeesFor(stu,opts){
     seenAssess.add(f.assessment_id)
     const lookupKey=f.exam_fee_id+'_'+stu.enrollment_id
     const pay=examFeePays[lookupKey]||null
-    const deadlinePassed=f.fee_deadline&&f.fee_deadline<new Date().toISOString().slice(0,10)
+    const deadlinePassed=f._deadline&&f._deadline.slice(0,10)<new Date().toISOString().slice(0,10)
     const movedKey=f.exam_fee_id+'_'+stu.enrollment_id
     const movedToPB=!!_movedToPrevBal[movedKey]
     exams.push({kind:'exam', id:f.exam_fee_id, name:f._assessmentName+(labelFromGroupFP(f.class_group)&&labelFromGroupFP(f.class_group)!=='Fee'?' — '+labelFromGroupFP(f.class_group):''),
-    amount:+f.amount||0, pay, assessmentDate:f._assessmentDate||null, unlocked:!!f.is_collection_unlocked, feeDeadline:f.fee_deadline||null, deadlinePassed, movedToPrevBal:movedToPB})
+    amount:+f.amount||0, pay, assessmentDate:f._assessmentDate||null, unlocked:!!f.is_collection_unlocked, feeDeadline:f._deadline||null, deadlinePassed, movedToPrevBal:movedToPB})
   }
   const mfSource=all?miscFees:miscFees.filter(f=>f.is_collection_unlocked&&!f.is_archived)
   const misc=mfSource.filter(f=>f.fee_type!=='affidavit'&&f.class_id===stu.class_id && (!f.section_id||f.section_id===stu.section_id)).map(f=>({
