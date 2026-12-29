@@ -10430,18 +10430,26 @@ async function loadPendingAttendance(){
   // For each group, find missing dates
   const results=[]
   const MONTHS=['','Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']
+  // Build per-section monthly coverage: if any student in the section has monthly backfill, the section was uploaded as totals
+  const sectionMonthly={}
+  Object.values(groups).forEach(g=>{
+    sectionMonthly[g.section_id]=g.eids.some(eid=>monthlyEids.has(eid))
+  })
   Object.values(groups).forEach(g=>{
     const cs=classStarts[g.class_id]||sessStart
     const epSet=examPrepHols[g.class_id]
     const _clsH=new Set(_holCls.filter(h=>h.class_ids.includes(g.class_id)).map(h=>h.date))
     const workDays=allDays.filter(d=>d>=cs&&!(epSet&&epSet.has(d))&&!_clsH.has(d))
+    const isMonthlySection=sectionMonthly[g.section_id]
     const missing=[]
-    workDays.forEach(d=>{
-      const expected=g.eids.filter(eid=>!eidStartMap[eid]||d>=eidStartMap[eid])
-      if(!expected.length)return
-      const allMarked=expected.every(eid=>attSet.has(eid+'|'+d)||monthlyEids.has(eid))
-      if(!allMarked)missing.push(d)
-    })
+    if(!isMonthlySection){
+      workDays.forEach(d=>{
+        const expected=g.eids.filter(eid=>!eidStartMap[eid]||d>=eidStartMap[eid])
+        if(!expected.length)return
+        const allMarked=expected.every(eid=>attSet.has(eid+'|'+d)||monthlyEids.has(eid))
+        if(!allMarked)missing.push(d)
+      })
+    }
     const ct=ctMap[g.section_id]||null
     const missingLabels=missing.map(d=>{const dt=new Date(d+'T12:00:00');return dt.getDate()+' '+MONTHS[dt.getMonth()+1]})
     results.push({...g,workDays:workDays.length,recorded:workDays.length-missing.length,pending:missing.length,missing,missingLabels,ct})
