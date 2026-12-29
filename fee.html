@@ -1776,17 +1776,20 @@ async function autoMoveOverdueExamFees(){
   const overdueFees=examFees.filter(f=>f._deadline&&f._deadline.slice(0,10)<today)
   if(!overdueFees.length)return
   // Check which students owe each overdue fee and haven't paid
+  // Dedup by assessment: same logic as extraFeesFor — one fee per assessment per student
   const activeStu=students.filter(s=>!s.relieved&&s.status==='active')
   const toMove=[]
-  for(const f of overdueFees){
-    const feeClassIds=f._feeClassIds||[]
-    const classIds=feeClassIds.length?feeClassIds:(f._classIds||[])
-    const applicable=activeStu.filter(s=>classIds.includes(s.class_id))
-    for(const stu of applicable){
+  for(const stu of activeStu){
+    const seenAssess=new Set()
+    for(const f of overdueFees){
+      if(seenAssess.has(f.assessment_id))continue
+      const feeClassIds=f._feeClassIds||[]
+      const classIds=feeClassIds.length?feeClassIds:(f._classIds||[])
+      if(!classIds.includes(stu.class_id))continue
+      seenAssess.add(f.assessment_id)
       const key=f.exam_fee_id+'_'+stu.enrollment_id
       const pay=examFeePays[key]
       if(pay&&(pay.is_paid||pay.is_waived||pay.not_appearing))continue
-      // Not paid — check if already moved via ledger
       toMove.push({feeId:f.exam_fee_id,enrollmentId:stu.enrollment_id,amount:+f.amount||0,name:f._assessmentName||'Exam Fee',key})
     }
   }
