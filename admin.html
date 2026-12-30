@@ -4874,14 +4874,22 @@ async function anStartVoice(){
   if(_anRecognition){_anRecognition.stop();return}
   try{const stream=await navigator.mediaDevices.getUserMedia({audio:true});stream.getTracks().forEach(t=>t.stop())}catch(e){showToast('Microphone permission denied','error');return}
   _anRecognition=new SR()
-  _anRecognition.lang=_anVoiceLang;_anRecognition.continuous=false;_anRecognition.interimResults=true
+  _anRecognition.lang=_anVoiceLang;_anRecognition.continuous=true;_anRecognition.interimResults=true
+  window._anFinalText=''
+  const ta0=$('ed_admin_notes')
+  if(ta0)window._anFinalText=ta0.value.trim()
   btn.innerHTML='<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#E5556B" stroke-width="2" style="margin-right:4px;vertical-align:middle"><circle cx="12" cy="12" r="8"/><rect x="9" y="9" width="6" height="6" rx="1"/></svg>Listening...'
   btn.style.borderColor='var(--danger)';btn.style.color='var(--danger)'
   _anRecognition.onresult=function(e){
-    const result=e.results[0],text=result[0].transcript,ta=$('ed_admin_notes')
+    const ta=$('ed_admin_notes')
     if(!ta)return
-    const prev=ta.value.replace(/\s*\[.*?\]$/,'').trim()
-    if(result.isFinal){ta.value=(prev?(prev+' '):'')+text.trim()}else{ta.value=prev+(prev?' ':'')+' ['+text+']'}
+    let finals=window._anFinalText||'',interim=''
+    for(let i=0;i<e.results.length;i++){
+      if(e.results[i].isFinal){finals=(finals?(finals+' '):'')+e.results[i][0].transcript.trim()}
+      else{interim=e.results[i][0].transcript}
+    }
+    window._anFinalText=finals
+    ta.value=interim?finals+' ['+interim+']':finals
   }
   _anRecognition.onerror=function(e){if(e.error!=='no-speech')showToast('Voice error: '+e.error,'error');anStopVoice()}
   _anRecognition.onend=function(){anStopVoice()}
