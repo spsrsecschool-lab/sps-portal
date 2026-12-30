@@ -7170,7 +7170,11 @@ async function openAddMappingModal(){
   const dayChks=['Mon','Tue','Wed','Thu','Fri','Sat'].map(d=>'<label style="display:flex;align-items:center;gap:5px;font-size:12.5px;cursor:pointer"><input type="checkbox" value="'+d+'" class="mp_day_chk" checked style="accent-color:var(--indigo)"> '+d+'</label>').join('')
   openModal('Add Class-Subject Mapping',
     '<div class="form-row"><div class="fg"><label>Class *</label><select id="mp_class" onchange="mpLoadSections()">'+cls+'</select></div><div class="fg"><label>Section *</label><select id="mp_section" onchange="syncStreamSection(\'section\',\'mp\')"><option value="">Select class first</option></select></div><div class="fg" id="mp_stream_fg" style="display:none"><label>Stream</label><select id="mp_stream" onchange="syncStreamSection(\'stream\',\'mp\')"><option value="">All students (no stream)</option></select></div></div>'+
-    '<div class="form-row"><div class="fg"><label>Subject *</label><select id="mp_subject"><option value="__ALL__">All Subjects (Mother Teacher)</option>'+sub+'</select></div><div class="fg"><label>Teacher *</label><select id="mp_teacher">'+tch+'</select></div></div>'+
+    '<div class="form-row"><div class="fg"><label>Subject *</label><select id="mp_subject" onchange="mpToggleMultiSub()"><option value="__MULTI__">Multiple Subjects (Mother Teacher)</option>'+sub+'</select>'+
+    '<div id="mp_multiSubBox" style="margin-top:8px;max-height:200px;overflow-y:auto;border:1px solid var(--line);border-radius:8px;padding:8px 10px;display:none">'+
+    '<div style="margin-bottom:6px;display:flex;gap:10px"><button type="button" class="btn btn-ghost btn-xs" onclick="mpToggleAllSubs(true)">Select All</button><button type="button" class="btn btn-ghost btn-xs" onclick="mpToggleAllSubs(false)">Deselect All</button></div>'+
+    ALL_SUBJECTS.filter(s=>s.is_active).map(s=>'<label style="display:flex;align-items:center;gap:6px;padding:3px 0;font-size:12.5px;cursor:pointer"><input type="checkbox" class="mp_sub_chk" value="'+s.subject_id+'" style="accent-color:var(--indigo)"> '+esc(s.name)+'</label>').join('')+
+    '</div></div><div class="fg"><label>Teacher *</label><select id="mp_teacher">'+tch+'</select></div></div>'+
     '<div style="border-top:1px solid var(--line);margin-top:8px;padding-top:14px"><p style="font-size:11.5px;color:var(--ink-soft);font-weight:700;text-transform:uppercase;letter-spacing:.04em;margin-bottom:10px">Timetable Periods (active roster: <b>'+(roster?esc(roster.name):'none')+'</b>)</p>'+
     '<div id="pendingPeriodsList" style="margin-bottom:10px"></div>'+
     '<div style="background:var(--lav-50);border-radius:10px;padding:12px 14px">'+
@@ -7180,6 +7184,14 @@ async function openAddMappingModal(){
     '</div>'+
     '<p style="font-size:11px;color:var(--ink-faint);margin-top:8px">Add one or more periods. You can also add more later via Edit.</p></div>',
     '<button class="btn btn-dark" onclick="saveMapping()">Add Mapping</button><button class="btn btn-ghost" onclick="closeModal()">Cancel</button>')
+}
+function mpToggleMultiSub(){
+  const sel=$('mp_subject'),box=$('mp_multiSubBox')
+  if(!sel||!box)return
+  box.style.display=sel.value==='__MULTI__'?'':'none'
+}
+function mpToggleAllSubs(on){
+  document.querySelectorAll('.mp_sub_chk').forEach(c=>c.checked=on)
 }
 
 function addPendingPeriod(){
@@ -7239,8 +7251,10 @@ async function saveMapping(){
   if(pendingSlot&&pendingDays.length&&!periods.some(p=>p.slotId===pendingSlot)){
     periods.push({slotId:pendingSlot,days:pendingDays})
   }
-  if(subId==='__ALL__'){
-    await saveMappingAllSubjects(classId,secId,tchId,streamId,periods)
+  if(subId==='__MULTI__'){
+    const checked=[...document.querySelectorAll('.mp_sub_chk:checked')].map(c=>c.value)
+    if(!checked.length){toast('Select at least one subject','error');return}
+    await saveMappingMultiSubjects(classId,secId,tchId,streamId,checked)
     return
   }
   const{data:dup}=await sb.from('teacher_subject_class_map').select('map_id').eq('teacher_id',tchId).eq('session_id',SESS.session_id).eq('section_id',secId).eq('subject_id',subId).limit(1)
@@ -7268,17 +7282,15 @@ async function saveMapping(){
   window._pendingPeriods=[]
   closeModal();loadMapping()
 }
-async function saveMappingAllSubjects(classId,secId,tchId,streamId,periods){
-  const allSubs=ALL_SUBJECTS.filter(s=>s.is_active)
-  if(!allSubs.length){toast('No active subjects found','error');return}
+async function saveMappingMultiSubjects(classId,secId,tchId,streamId,subIds){
   const{data:existing}=await sb.from('teacher_subject_class_map').select('subject_id').eq('teacher_id',tchId).eq('session_id',SESS.session_id).eq('section_id',secId)
   const existSet=new Set((existing||[]).map(e=>e.subject_id))
-  const toInsert=allSubs.filter(s=>!existSet.has(s.subject_id))
-  if(!toInsert.length){toast('All subjects already mapped for this teacher & section','info');return}
-  const rows=toInsert.map(s=>({teacher_id:tchId,session_id:SESS.session_id,class_id:classId,section_id:secId,subject_id:s.subject_id,stream_id:streamId}))
+  const toInsert=subIds.filter(sid=>!existSet.has(sid))
+  if(!toInsert.length){toast('All selected subjects already mapped for this teacher & section','info');return}
+  const rows=toInsert.map(sid=>({teacher_id:tchId,session_id:SESS.session_id,class_id:classId,section_id:secId,subject_id:sid,stream_id:streamId}))
   const{error}=await sb.from('teacher_subject_class_map').insert(rows)
   if(error){toast('Failed: '+error.message,'error');return}
-  const skipped=allSubs.length-toInsert.length
+  const skipped=subIds.length-toInsert.length
   toast(toInsert.length+' subject'+(toInsert.length>1?'s':'')+' mapped'+(skipped?' ('+skipped+' already existed)':''),'success')
   window._pendingPeriods=[]
   closeModal();loadMapping()
