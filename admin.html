@@ -4860,7 +4860,7 @@ function showBifurcationStudents(classId,type,className){
 }
 
 // ═══════════ ADMIN NOTES VOICE + AI ═══════════
-let _anRecognition=null,_anVoiceLang='en-IN'
+let _anRecognition=null,_anVoiceLang='en-IN',_anManualStop=false
 function anSetLang(lang){
   _anVoiceLang=lang
   const en=$('an_lang_en'),hi=$('an_lang_hi')
@@ -4871,8 +4871,9 @@ async function anStartVoice(){
   const SR=window.SpeechRecognition||window.webkitSpeechRecognition
   if(!SR){showToast('Voice input not supported on this browser','error');return}
   const btn=$('an_voice_btn')
-  if(_anRecognition){_anRecognition.stop();return}
+  if(_anRecognition){_anManualStop=true;_anRecognition.stop();return}
   try{const stream=await navigator.mediaDevices.getUserMedia({audio:true});stream.getTracks().forEach(t=>t.stop())}catch(e){showToast('Microphone permission denied','error');return}
+  _anManualStop=false
   _anRecognition=new SR()
   _anRecognition.lang=_anVoiceLang;_anRecognition.continuous=true;_anRecognition.interimResults=true
   window._anFinalText=''
@@ -4891,8 +4892,8 @@ async function anStartVoice(){
     window._anFinalText=finals
     ta.value=interim?finals+' ['+interim+']':finals
   }
-  _anRecognition.onerror=function(e){if(e.error!=='no-speech')showToast('Voice error: '+e.error,'error');anStopVoice()}
-  _anRecognition.onend=function(){anStopVoice()}
+  _anRecognition.onerror=function(e){if(e.error!=='no-speech'&&e.error!=='aborted')showToast('Voice error: '+e.error,'error')}
+  _anRecognition.onend=function(){if(_anManualStop){anStopVoice()}else{try{_anRecognition.start()}catch(_){anStopVoice()}}}
   try{_anRecognition.start()}catch(e){showToast('Could not start voice — '+e.message,'error');_anRecognition=null}
 }
 function anStopVoice(){
