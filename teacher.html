@@ -2219,8 +2219,8 @@ async function renderLiveSchedule(){
 
   const[{data:slots},{data:entries},{data:adjs},{data:subs},{data:rTimings}]=await Promise.all([
     sb.from('time_slots').select('*').eq('session_id',SESS.session_id).order('sort_order'),
-    sb.from('timetable_entries').select('slot_id,class_id,section_id,days,classes(name),class_sections(name),subjects(name)').eq('session_id',SESS.session_id).eq('teacher_id',TEACHER.teacher_id),
-    sb.from('adjustments').select('slot_id,class_id,section_id,days,classes(name),class_sections(name)').eq('teacher_id',TEACHER.teacher_id).then(r=>r,()=>({data:[]})),
+    sb.from('timetable_entries').select('slot_id,class_id,section_id,days,classes(name),class_sections(name),subjects(name)').eq('session_id',SESS.session_id).eq('teacher_id',TEACHER.teacher_id).eq('roster_id',roster.roster_id),
+    sb.from('adjustments').select('slot_id,class_id,section_id,days,classes(name),class_sections(name)').eq('teacher_id',TEACHER.teacher_id).eq('roster_id',roster.roster_id).then(r=>r,()=>({data:[]})),
     sb.from('substitutions').select('entry_id,substitute_teacher_id,slot_id,timetable_entries!inner(teacher_id,classes(name),class_sections(name),subjects(name)),time_slots:slot_id(name,start_time,end_time,sort_order)').eq('date',iso).then(r=>r,()=>({data:[]})),
     sb.from('roster_timings').select('slot_id,start_time,end_time').eq('roster_id',roster.roster_id)
   ])
@@ -2346,7 +2346,7 @@ async function loadMyTimetable(){
   console.log('[TT] Querying entries for roster:',roster.roster_id,'teacher:',TEACHER.teacher_id)
   const{data:entries,error}=await sb.from('timetable_entries')
     .select('*,time_slots(name,start_time,end_time,sort_order),classes(name),class_sections(name),subjects(name)')
-    .eq('session_id',SESS.session_id).eq('teacher_id',TEACHER.teacher_id)
+    .eq('session_id',SESS.session_id).eq('teacher_id',TEACHER.teacher_id).eq('roster_id',roster.roster_id)
   console.log('[TT] Entries:',entries?.length,'error:',error)
   const{data:rTimings}=await sb.from('roster_timings').select('slot_id,start_time,end_time').eq('roster_id',roster.roster_id)
   const _rtMap={};(rTimings||[]).forEach(t=>{_rtMap[t.slot_id]=t})
