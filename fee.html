@@ -4434,11 +4434,15 @@ async function renderRevenue(){
   const invCashByMonth={}
   calMonthLabels.forEach(m=>{invCashByMonth[m]=0})
   try{
-    const [invAllR,ppR]=await Promise.all([
-      sb.from('inv_items').select('id,size,status,sold_at,payment_mode,inv_articles(selling_price,size_prices)'),
-      sb.from('inv_partial_payments').select('id,total_amount,paid_amount,remaining_amount,payments,status')
-    ])
-    const allItems=(invAllR.data||[])
+    // Fetch ALL inv_items (paginate past 1000 limit)
+    let allItems=[],invOffset=0
+    while(true){
+      const batch=await sb.from('inv_items').select('id,size,status,sold_at,payment_mode,inv_articles(selling_price,size_prices)').range(invOffset,invOffset+999)
+      allItems=allItems.concat(batch.data||[])
+      if(!batch.data||batch.data.length<1000)break
+      invOffset+=1000
+    }
+    const ppR=await sb.from('inv_partial_payments').select('id,total_amount,paid_amount,remaining_amount,payments,status')
     // Expected = total value of all items (excluding exchange mode)
     allItems.forEach(i=>{
       if(i.payment_mode==='exchange')return
