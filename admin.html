@@ -2399,7 +2399,13 @@ tbody tr:hover td{background:var(--lav-50)}
             <button class="btn btn-sm btn-ghost" onclick="tbSelectDay('Fri',this)" style="border-radius:6px;min-width:40px">Fri</button>
             <button class="btn btn-sm btn-ghost" onclick="tbSelectDay('Sat',this)" style="border-radius:6px;min-width:40px">Sat</button>
           </div>
-          <select id="tbClassFilter" onchange="renderBuilderGrid()" style="font-family:var(--font);font-size:12px;padding:6px 10px;border:1.5px solid var(--line);border-radius:var(--radius-sm);background:var(--white)"><option value="all">All Classes</option></select>
+          <div style="position:relative;display:inline-block" id="tbClassFilterWrap">
+            <button onclick="tbToggleClassDD()" style="font-family:var(--font);font-size:12px;padding:6px 12px;border:1.5px solid var(--line);border-radius:var(--radius-sm);background:var(--white);cursor:pointer;display:flex;align-items:center;gap:4px" id="tbClassBtn">All Classes <span style="font-size:9px">&#9660;</span></button>
+            <div id="tbClassDD" style="display:none;position:absolute;top:100%;left:0;z-index:50;background:var(--white);border:1.5px solid var(--line);border-radius:var(--radius-sm);box-shadow:0 4px 12px rgba(0,0,0,.12);padding:6px 0;max-height:300px;overflow-y:auto;min-width:160px">
+              <div style="padding:4px 10px;display:flex;gap:6px"><button class="btn btn-xs btn-dark" onclick="tbClassAll(true)">Select All</button><button class="btn btn-xs btn-ghost" onclick="tbClassAll(false)">Deselect All</button></div>
+              <div id="tbClassList"></div>
+            </div>
+          </div>
           <div style="margin-left:auto;display:flex;gap:8px;align-items:center">
             <span id="tbUnsaved" style="display:none;font-size:11px;color:var(--warn);font-weight:600">Unsaved changes</span>
             <button class="btn btn-ghost btn-sm" onclick="tbCopyDayPrompt()">Copy from&hellip;</button>
@@ -13658,12 +13664,14 @@ async function tbApplyRosterFilter(){
   _tbAdjs=_tbAllAdjs.filter(a=>a.roster_id===_tbRoster.roster_id)
   _tbOrigEntries=JSON.parse(JSON.stringify(_tbEntries));_tbOrigAdjs=JSON.parse(JSON.stringify(_tbAdjs))
   _tbLoaded=true;_tbDirty=false;tbUpdateDirtyUI()
-  const f=$('tbClassFilter')
-  if(f){
+  const cl=$('tbClassList')
+  if(cl){
     const seen=new Set(),cls=[]
     _tbCols.forEach(c=>{if(!seen.has(c.class_id)){seen.add(c.class_id);cls.push({id:c.class_id,name:c.classes?.name||'?',ord:c.classes?.sort_order||0})}})
     cls.sort((a,b)=>a.ord-b.ord)
-    f.innerHTML='<option value="all">All Classes</option>'+cls.map(c=>'<option value="'+c.id+'">'+esc(c.name)+'</option>').join('')
+    if(!window._tbSelectedClasses||!window._tbSelectedClasses.size)window._tbSelectedClasses=new Set(cls.map(c=>c.id))
+    cl.innerHTML=cls.map(c=>'<label style="display:flex;align-items:center;gap:6px;padding:4px 10px;cursor:pointer;font-size:12px;white-space:nowrap" onmouseenter="this.style.background=\'var(--lav-50)\'" onmouseleave="this.style.background=\'\'"><input type="checkbox" '+(window._tbSelectedClasses.has(c.id)?'checked':'')+' onchange="tbClassToggle(\''+c.id+'\',this.checked)" style="accent-color:var(--indigo)"> '+esc(c.name)+'</label>').join('')
+    tbUpdateClassBtn()
   }
   // If roster has no entries, offer to copy from another
   if(!_tbEntries.length&&!_tbAdjs.length){
@@ -13702,6 +13710,12 @@ async function tbCopyEntireRoster(srcRosterId){
   _tbLoaded=false;await loadTTBuilder()
 }
 
+function tbToggleClassDD(){const d=$('tbClassDD');d.style.display=d.style.display==='none'?'block':'none'}
+function tbClassToggle(id,checked){if(checked)window._tbSelectedClasses.add(id);else window._tbSelectedClasses.delete(id);tbUpdateClassBtn();renderBuilderGrid()}
+function tbClassAll(on){const cbs=$('tbClassList').querySelectorAll('input[type=checkbox]');if(on){const s=new Set();_tbCols.forEach(c=>s.add(c.class_id));window._tbSelectedClasses=s}else{window._tbSelectedClasses=new Set()};cbs.forEach(cb=>{cb.checked=on});tbUpdateClassBtn();renderBuilderGrid()}
+function tbUpdateClassBtn(){const b=$('tbClassBtn');if(!b)return;const seen=new Set();_tbCols.forEach(c=>seen.add(c.class_id));const total=seen.size;const sel=window._tbSelectedClasses?.size||0;b.innerHTML=sel===total?'All Classes <span style="font-size:9px">&#9660;</span>':sel+' of '+total+' Classes <span style="font-size:9px">&#9660;</span>'}
+document.addEventListener('click',e=>{const w=$('tbClassFilterWrap');if(w&&!w.contains(e.target)){const d=$('tbClassDD');if(d)d.style.display='none'}})
+
 function tbSelectDay(day,btn){
   _tbDay=day;tbCloseEditor()
   document.querySelectorAll('#tbDayTabs button').forEach(b=>{b.className='btn btn-sm btn-ghost'})
@@ -13713,8 +13727,8 @@ function renderBuilderGrid(){
   const w=$('tbGridWrap');if(!w)return
   const sc=w.querySelector('[style*="overflow-x"]');const _sx=sc?sc.scrollLeft:0,_sy=sc?sc.scrollTop:0
   if(!_tbSlots.length||!_tbCols.length){emp(w,'No periods or sections found. Set up periods in Roster Settings and ensure classes have sections.');return}
-  const fv=$('tbClassFilter')?.value||'all'
-  const cols=fv==='all'?_tbCols:_tbCols.filter(c=>c.class_id===fv)
+  const selCls=window._tbSelectedClasses||new Set()
+  const cols=selCls.size?_tbCols.filter(c=>selCls.has(c.class_id)):_tbCols
   if(!cols.length){emp(w,'No sections for selected class.');return}
   const day=_tbDay
   const eLk={};_tbEntries.forEach(e=>{if((e.days||[]).includes(day))eLk[e.slot_id+'|'+e.section_id]=e})
@@ -13722,7 +13736,7 @@ function renderBuilderGrid(){
   const tN={};ALL_TEACHERS.forEach(t=>{tN[t.teacher_id]=t.full_name})
   const sN={};ALL_SUBJECTS.forEach(s=>{sN[s.subject_id]=s.name})
   const clashSet=new Set()
-  _tbSlots.forEach(slot=>{
+  visSlots.forEach(slot=>{
     if(slot.is_break)return
     const tMap={}
     Object.entries(eLk).forEach(([k,e])=>{if(k.startsWith(slot.slot_id+'|')&&e.teacher_id){(tMap[e.teacher_id]=tMap[e.teacher_id]||[]).push({k,cls:e.class_id})}})
@@ -13736,7 +13750,10 @@ function renderBuilderGrid(){
   h+='<thead><tr><th style="position:sticky;left:0;z-index:11;background:var(--lav-100);padding:8px 10px;border:1px solid var(--line);font-size:11px;min-width:80px">Period</th>'
   cols.forEach(c=>{h+='<th style="padding:6px;border:1px solid var(--line);background:var(--lav-100);font-size:11px;min-width:95px;text-align:center">'+esc(c.classes?.name||'')+'<br>'+esc(c.name)+'</th>'})
   h+='</tr></thead><tbody>'
-  _tbSlots.forEach(slot=>{
+  // Filter slots: only show periods that have timings in this roster
+  const hasTimings=Object.keys(_tbTimingMap).length>0
+  const visSlots=hasTimings?_tbSlots.filter(s=>{if(s.is_break)return _tbTimingMap[s.slot_id];return _tbTimingMap[s.slot_id]}):_tbSlots
+  visSlots.forEach(slot=>{
     const tm=_tbTimingMap[slot.slot_id]
     const st=(tm?.start_time||slot.start_time||'').slice(0,5)
     const et=(tm?.end_time||slot.end_time||'').slice(0,5)
