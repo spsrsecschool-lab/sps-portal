@@ -13673,18 +13673,15 @@ async function tbApplyRosterFilter(){
     cl.innerHTML=cls.map(c=>'<label style="display:flex;align-items:center;gap:6px;padding:4px 10px;cursor:pointer;font-size:12px;white-space:nowrap" onmouseenter="this.style.background=\'var(--lav-50)\'" onmouseleave="this.style.background=\'\'"><input type="checkbox" '+(window._tbSelectedClasses.has(c.id)?'checked':'')+' onchange="tbClassToggle(\''+c.id+'\',this.checked)" style="accent-color:var(--indigo)"> '+esc(c.name)+'</label>').join('')
     tbUpdateClassBtn()
   }
-  // If roster has no entries, offer to copy from another
+  // Store copy banner if roster has no entries
+  window._tbCopyBanner=''
   if(!_tbEntries.length&&!_tbAdjs.length){
     const others=_tbAllRosters.filter(r=>r.roster_id!==_tbRoster.roster_id&&_tbAllEntries.some(e=>e.roster_id===r.roster_id))
     if(others.length){
-      const w=$('tbGridWrap')
-      w.innerHTML='<div class="card" style="text-align:center;padding:40px 20px"><div style="font-size:48px;margin-bottom:12px">📋</div>'
-        +'<h3 style="margin:0 0 8px">No timetable for '+esc(_tbRoster.name)+'</h3>'
-        +'<p style="color:var(--ink-soft);margin-bottom:18px">Copy the entire timetable from another roster to get started, then modify as needed.</p>'
-        +'<div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap">'
-        +others.map(r=>'<button class="btn btn-dark" onclick="tbCopyEntireRoster(\''+r.roster_id+'\')">Copy from '+esc(r.name)+'</button>').join('')
-        +'</div></div>'
-      return
+      window._tbCopyBanner='<div style="text-align:center;padding:16px;margin-bottom:8px;background:var(--lav-50);border-radius:var(--radius-sm);border:1px dashed var(--indigo)">'
+        +'<span style="font-weight:600">No timetable for '+esc(_tbRoster.name)+'</span> — '
+        +others.map(r=>'<button class="btn btn-dark btn-sm" style="margin-left:6px" onclick="tbCopyEntireRoster(\''+r.roster_id+'\')">Copy from '+esc(r.name)+'</button>').join('')
+        +' <span style="color:var(--ink-soft);font-size:12px;margin-left:6px">or build from scratch below</span></div>'
     }
   }
   renderBuilderGrid()
@@ -13782,7 +13779,7 @@ function renderBuilderGrid(){
     h+='</tr>'
   })
   h+='</tbody></table>'
-  w.innerHTML='<div class="card" style="padding:0;overflow:visible"><div style="overflow-x:auto;max-height:calc(100vh - 240px);overflow-y:auto">'+h+'</div></div>'
+  w.innerHTML=(window._tbCopyBanner||'')+'<div class="card" style="padding:0;overflow:visible"><div style="overflow-x:auto;max-height:calc(100vh - 240px);overflow-y:auto">'+h+'</div></div>'
   const sc2=w.querySelector('[style*="overflow-x"]');if(sc2){sc2.scrollLeft=_sx;sc2.scrollTop=_sy}
 }
 
