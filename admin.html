@@ -2390,6 +2390,7 @@ tbody tr:hover td{background:var(--lav-50)}
       <!-- TIMETABLE BUILDER -->
       <div id="ttTab-builder" style="display:none">
         <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px">
+          <select id="tbRosterFilter" onchange="tbSwitchRoster()" style="font-family:var(--font);font-size:12px;padding:6px 10px;border:1.5px solid var(--indigo);border-radius:var(--radius-sm);background:var(--lav-50);font-weight:700;color:var(--indigo-dark)"></select>
           <div style="display:flex;gap:2px;background:var(--lav-50);border-radius:8px;padding:3px" id="tbDayTabs">
             <button class="btn btn-sm btn-dark" onclick="tbSelectDay('Mon',this)" style="border-radius:6px;min-width:40px">Mon</button>
             <button class="btn btn-sm btn-ghost" onclick="tbSelectDay('Tue',this)" style="border-radius:6px;min-width:40px">Tue</button>
@@ -13610,24 +13611,52 @@ async function setTeacherLogin(teacherId, oldUsername){
 }
 
 // ═══════════ TIMETABLE BUILDER ═══════════
-let _tbDay='Mon',_tbSlots=[],_tbCols=[],_tbEntries=[],_tbAdjs=[],_tbMappings=[],_tbTimingMap={},_tbRoster=null,_tbLoaded=false,_tbEdCell=null,_tbOrigEntries=[],_tbOrigAdjs=[],_tbDirty=false
+let _tbDay='Mon',_tbSlots=[],_tbCols=[],_tbEntries=[],_tbAdjs=[],_tbMappings=[],_tbTimingMap={},_tbRoster=null,_tbLoaded=false,_tbEdCell=null,_tbOrigEntries=[],_tbOrigAdjs=[],_tbDirty=false,_tbAllRosters=[],_tbAllEntries=[],_tbAllAdjs=[]
 
 async function loadTTBuilder(){
   const w=$('tbGridWrap');if(!w)return;ldg(w)
   tbCloseEditor()
-  const{roster,timingMap}=await getActiveTimingMap()
-  if(!roster){emp(w,'No active roster. Create one in Roster Settings first.');return}
-  _tbRoster=roster;_tbTimingMap=timingMap
-  const[{data:sl},{data:sc},{data:en},{data:ad},{data:mp}]=await Promise.all([
+  const[{data:rosters},{data:sl},{data:sc},{data:en},{data:ad},{data:mp}]=await Promise.all([
+    sb.from('rosters').select('*').eq('session_id',SESS.session_id).order('is_active',{ascending:false}).order('name'),
     sb.from('time_slots').select('*').eq('session_id',SESS.session_id).order('sort_order'),
     sb.from('class_sections').select('section_id,name,class_id,classes!inner(name,class_id,sort_order,is_active)').eq('session_id',SESS.session_id).eq('is_active',true),
-    sb.from('timetable_entries').select('entry_id,slot_id,teacher_id,class_id,section_id,subject_id,days,stream_id').eq('session_id',SESS.session_id),
-    sb.from('adjustments').select('adjustment_id,slot_id,teacher_id,class_id,section_id,days,note').eq('session_id',SESS?.session_id||''),
+    sb.from('timetable_entries').select('entry_id,slot_id,teacher_id,class_id,section_id,subject_id,days,stream_id,roster_id').eq('session_id',SESS.session_id),
+    sb.from('adjustments').select('adjustment_id,slot_id,teacher_id,class_id,section_id,days,note,roster_id').eq('session_id',SESS?.session_id||''),
     sb.from('teacher_subject_class_map').select('map_id,teacher_id,class_id,section_id,subject_id').eq('session_id',SESS?.session_id||'')
   ])
-  _tbSlots=sl||[];_tbEntries=en||[];_tbAdjs=ad||[];_tbMappings=mp||[]
-  _tbOrigEntries=JSON.parse(JSON.stringify(_tbEntries));_tbOrigAdjs=JSON.parse(JSON.stringify(_tbAdjs))
+  _tbAllRosters=rosters||[]
+  if(!_tbAllRosters.length){emp(w,'No rosters. Create one in Roster Settings first.');return}
+  _tbAllEntries=en||[];_tbAllAdjs=ad||[];_tbMappings=mp||[];_tbSlots=sl||[]
   _tbCols=(sc||[]).filter(s=>s.classes?.is_active).sort((a,b)=>(a.classes?.sort_order||0)-(b.classes?.sort_order||0)||(a.name||'').localeCompare(b.name||''))
+  // Populate roster dropdown
+  const rf=$('tbRosterFilter')
+  if(rf){
+    const prev=rf.value
+    rf.innerHTML=_tbAllRosters.map(r=>'<option value="'+r.roster_id+'"'+(r.is_active?' selected':'')+'>'+esc(r.name)+(r.is_active?' (Active)':'')+'</option>').join('')
+    if(prev&&_tbAllRosters.find(r=>r.roster_id===prev))rf.value=prev
+  }
+  await tbApplyRosterFilter()
+}
+
+async function tbSwitchRoster(){
+  if(_tbDirty){
+    if(!confirm('You have unsaved changes. Switch roster and lose them?')){
+      $('tbRosterFilter').value=_tbRoster?.roster_id||'';return
+    }
+  }
+  await tbApplyRosterFilter()
+}
+
+async function tbApplyRosterFilter(){
+  const rid=$('tbRosterFilter')?.value
+  _tbRoster=_tbAllRosters.find(r=>r.roster_id===rid)||_tbAllRosters[0]
+  // Load timings for selected roster
+  const{data:timings}=await sb.from('roster_timings').select('*').eq('roster_id',_tbRoster.roster_id)
+  _tbTimingMap={};(timings||[]).forEach(t=>{_tbTimingMap[t.slot_id]=t})
+  // Filter entries/adjustments for this roster
+  _tbEntries=_tbAllEntries.filter(e=>e.roster_id===_tbRoster.roster_id)
+  _tbAdjs=_tbAllAdjs.filter(a=>a.roster_id===_tbRoster.roster_id)
+  _tbOrigEntries=JSON.parse(JSON.stringify(_tbEntries));_tbOrigAdjs=JSON.parse(JSON.stringify(_tbAdjs))
   _tbLoaded=true;_tbDirty=false;tbUpdateDirtyUI()
   const f=$('tbClassFilter')
   if(f){
@@ -13873,16 +13902,20 @@ function tbAddAdj(slotId,secId,clsId,day,tid){
 function tbCopyDayPrompt(){
   if(!_tbLoaded){toast('Load the builder first','error');return}
   const days=['Mon','Tue','Wed','Thu','Fri','Sat'].filter(d=>d!==_tbDay)
+  const otherRosters=_tbAllRosters.filter(r=>r.roster_id!==_tbRoster?.roster_id)
   openModal('Copy Day',
     '<p style="font-size:12.5px;color:var(--ink-soft);margin-bottom:14px">Copy all assignments from another day to <b>'+_tbDay+'</b>. Existing assignments on '+_tbDay+' will be replaced.</p>'+
-    '<div class="fg"><label>Copy from</label><select id="tbCopyFrom" style="width:100%;font-family:var(--font);font-size:13px;padding:8px 11px;border:1.5px solid var(--line);border-radius:var(--radius-sm)">'+days.map(d=>'<option value="'+d+'">'+d+'</option>').join('')+'</select></div>',
+    '<div class="fg" style="margin-bottom:10px"><label>Copy from day</label><select id="tbCopyFrom" style="width:100%;font-family:var(--font);font-size:13px;padding:8px 11px;border:1.5px solid var(--line);border-radius:var(--radius-sm)">'+days.map(d=>'<option value="'+d+'">'+d+'</option>').join('')+'</select></div>'+
+    (otherRosters.length?'<div class="fg"><label>From roster</label><select id="tbCopyRoster" style="width:100%;font-family:var(--font);font-size:13px;padding:8px 11px;border:1.5px solid var(--line);border-radius:var(--radius-sm)"><option value="">Same roster ('+esc(_tbRoster?.name||'')+')</option>'+otherRosters.map(r=>'<option value="'+r.roster_id+'">'+esc(r.name)+'</option>').join('')+'</select></div>':''),
     '<button class="btn btn-dark" onclick="tbDoCopyDay()">Copy</button><button class="btn btn-ghost" onclick="closeModal()">Cancel</button>')
 }
 
 function tbDoCopyDay(){
   const from=$('tbCopyFrom')?.value
   if(!from){toast('Select a day','error');return}
+  const srcRosterId=$('tbCopyRoster')?.value||''
   const to=_tbDay;closeModal()
+  // Clear current day
   _tbEntries.filter(e=>(e.days||[]).includes(to)).forEach(e=>{
     const nd=(e.days||[]).filter(d=>d!==to)
     if(!nd.length)_tbEntries=_tbEntries.filter(x=>x!==e);else e.days=nd
@@ -13891,13 +13924,28 @@ function tbDoCopyDay(){
     const nd=(a.days||[]).filter(d=>d!==to)
     if(!nd.length)_tbAdjs=_tbAdjs.filter(x=>x!==a);else a.days=nd
   })
-  _tbEntries.filter(e=>(e.days||[]).includes(from)).forEach(e=>{
-    if(!(e.days||[]).includes(to))e.days=[...(e.days||[]),to]
-  })
-  _tbAdjs.filter(a=>(a.days||[]).includes(from)).forEach(a=>{
-    if(!(a.days||[]).includes(to))a.days=[...(a.days||[]),to]
-  })
-  _tbDirty=true;tbUpdateDirtyUI();renderBuilderGrid();toast('Copied '+from+' → '+to,'success')
+  if(srcRosterId){
+    // Cross-roster copy: pull from _tbAllEntries/_tbAllAdjs for the source roster
+    const srcEntries=_tbAllEntries.filter(e=>e.roster_id===srcRosterId&&(e.days||[]).includes(from))
+    const srcAdjs=_tbAllAdjs.filter(a=>a.roster_id===srcRosterId&&(a.days||[]).includes(from))
+    srcEntries.forEach(e=>{
+      _tbEntries.push({session_id:SESS.session_id,slot_id:e.slot_id,section_id:e.section_id,class_id:e.class_id,subject_id:e.subject_id,teacher_id:e.teacher_id,days:[to],roster_id:_tbRoster?.roster_id||null})
+    })
+    srcAdjs.forEach(a=>{
+      _tbAdjs.push({session_id:SESS?.session_id||null,slot_id:a.slot_id,section_id:a.section_id,class_id:a.class_id,teacher_id:a.teacher_id||null,days:[to],roster_id:_tbRoster?.roster_id||null,created_by:SPS.admin?.admin_id})
+    })
+    const srcName=_tbAllRosters.find(r=>r.roster_id===srcRosterId)?.name||'other roster'
+    _tbDirty=true;tbUpdateDirtyUI();renderBuilderGrid();toast('Copied '+from+' ('+srcName+') → '+to,'success')
+  } else {
+    // Same roster copy
+    _tbEntries.filter(e=>(e.days||[]).includes(from)).forEach(e=>{
+      if(!(e.days||[]).includes(to))e.days=[...(e.days||[]),to]
+    })
+    _tbAdjs.filter(a=>(a.days||[]).includes(from)).forEach(a=>{
+      if(!(a.days||[]).includes(to))a.days=[...(a.days||[]),to]
+    })
+    _tbDirty=true;tbUpdateDirtyUI();renderBuilderGrid();toast('Copied '+from+' → '+to,'success')
+  }
 }
 
 function tbUpdateDirtyUI(){
@@ -13942,7 +13990,9 @@ async function tbSaveAll(){
       await sb.from('adjustments').insert(row)
     }
   }
+  // Use ALL entries across all rosters for class-subject mapping sync
   const liveSet=new Set()
+  _tbAllEntries.forEach(e=>{if(e.teacher_id&&e.subject_id)liveSet.add(e.teacher_id+'|'+e.subject_id+'|'+e.class_id+'|'+(e.section_id||''))})
   _tbEntries.forEach(e=>{if(e.teacher_id&&e.subject_id)liveSet.add(e.teacher_id+'|'+e.subject_id+'|'+e.class_id+'|'+(e.section_id||''))})
   const newMaps=[]
   liveSet.forEach(k=>{
