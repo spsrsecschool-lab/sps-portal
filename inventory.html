@@ -355,9 +355,23 @@ tbody tr:hover td{background:var(--lav-50)}
       <div class="form-row">
         <div class="fg" style="max-width:180px"><label>Payment Mode</label><select id="sellPayMode"><option value="cash">Cash</option><option value="online">Online</option></select></div>
       </div>
+      <div style="display:flex;gap:0;margin:14px 0 10px;border-radius:var(--radius-sm);overflow:hidden;border:1px solid var(--line);max-width:320px">
+        <button id="sellModeQr" onclick="switchSellMode('qr')" class="btn" style="flex:1;border:none;border-radius:0;padding:10px;font-size:13px;font-weight:600;background:var(--primary);color:#fff">QR Scan</button>
+        <button id="sellModeManual" onclick="switchSellMode('manual')" class="btn" style="flex:1;border:none;border-radius:0;padding:10px;font-size:13px;font-weight:600;background:var(--white);color:var(--ink)">Manual Select</button>
+      </div>
       <div id="sellCamWrap" style="display:none;margin:14px 0"><div id="sellCamReader" style="width:100%"></div></div>
+      <div id="sellManualWrap" style="display:none;margin:14px 0">
+        <div style="font-size:12px;font-weight:700;color:var(--ink-soft);margin-bottom:8px">SELECT ARTICLES</div>
+        <div class="form-row" style="align-items:flex-end;gap:8px;flex-wrap:wrap">
+          <div class="fg" style="min-width:160px;flex:2"><label>Article</label><select id="sellManualArticle" onchange="onSellArticleChange()"><option value="">Select article</option></select></div>
+          <div class="fg" id="sellManualSizeWrap" style="display:none;min-width:100px"><label>Size</label><select id="sellManualSize"><option value="">Select size</option></select></div>
+          <div class="fg" style="min-width:70px;max-width:90px"><label>Qty</label><input type="number" id="sellManualQty" value="1" min="1" style="text-align:center"></div>
+          <button class="btn btn-primary" onclick="addManualSellItem()" style="padding:10px 18px;white-space:nowrap">+ Add</button>
+        </div>
+        <div id="sellManualStock" style="font-size:11px;color:var(--ink-faint);margin-top:4px"></div>
+      </div>
       <div id="sellScannedList" style="display:none;margin:14px 0">
-        <div style="font-size:12px;font-weight:700;color:var(--ink-soft);margin-bottom:6px">SCANNED ITEMS</div>
+        <div style="font-size:12px;font-weight:700;color:var(--ink-soft);margin-bottom:6px">SELECTED ITEMS</div>
         <div id="sellScannedItems"></div>
       </div>
       <div style="margin-top:16px;display:flex;flex-direction:column;gap:8px">
@@ -1118,7 +1132,97 @@ function selectSellStudent(eid,name,cls,sec,father){
 }
 
 function updateSellBtnState(){
+  const isManual=window._sellModeManual||false
   $('sellScanBtn').disabled=!_sellEid
+  $('sellScanBtn').style.display=isManual?'none':'block'
+}
+
+let _sellModeManual=false
+function switchSellMode(mode){
+  _sellModeManual=mode==='manual'
+  window._sellModeManual=_sellModeManual
+  $('sellModeQr').style.background=mode==='qr'?'var(--primary)':'var(--white)'
+  $('sellModeQr').style.color=mode==='qr'?'#fff':'var(--ink)'
+  $('sellModeManual').style.background=mode==='manual'?'var(--primary)':'var(--white)'
+  $('sellModeManual').style.color=mode==='manual'?'#fff':'var(--ink)'
+  $('sellManualWrap').style.display=mode==='manual'?'block':'none'
+  $('sellScanBtn').style.display=mode==='manual'?'none':'block'
+  if(mode==='manual'){
+    const sel=$('sellManualArticle')
+    if(sel.options.length<=1){
+      sel.innerHTML='<option value="">Select article</option>'+ALL_ARTICLES.map(a=>'<option value="'+a.id+'">'+esc(a.name)+(a.category==='book_set'?' (Book Set)':'')+'</option>').join('')
+    }
+    if(_sellItems.length){
+      $('sellBottomBar').style.display='block'
+      $('sellBtn').disabled=false
+    }
+  }
+  updateSellBtnState()
+}
+
+function onSellArticleChange(){
+  const artId=$('sellManualArticle').value
+  const sizeWrap=$('sellManualSizeWrap')
+  const sizeSel=$('sellManualSize')
+  const stockDiv=$('sellManualStock')
+  if(!artId){sizeWrap.style.display='none';stockDiv.textContent='';return}
+  const art=ALL_ARTICLES.find(a=>a.id===artId)
+  if(art&&art.has_sizes&&art.sizes?.length){
+    sizeWrap.style.display='block'
+    sizeSel.innerHTML='<option value="">Select size</option>'+art.sizes.map(s=>'<option value="'+s+'">'+s+'</option>').join('')
+    sizeSel.onchange=()=>showManualStock(artId,sizeSel.value)
+    stockDiv.textContent=''
+  }else{
+    sizeWrap.style.display='none'
+    sizeSel.innerHTML=''
+    showManualStock(artId,null)
+  }
+}
+
+async function showManualStock(artId,size){
+  const stockDiv=$('sellManualStock')
+  let q=sb.from('inv_items').select('id',{count:'exact',head:true}).eq('article_id',artId).eq('status','in_stock')
+  if(size)q=q.eq('size',size)
+  const{count}=await q
+  const art=ALL_ARTICLES.find(a=>a.id===artId)
+  let price=0
+  if(art){
+    if(size&&art.size_prices&&art.size_prices[size]!=null)price=art.size_prices[size]
+    else price=art.selling_price||0
+  }
+  stockDiv.innerHTML='In stock: <b>'+(count||0)+'</b> · Price: <b>'+fmtINR(price)+'</b>'
+}
+
+async function addManualSellItem(){
+  if(!_sellEid){toast('Select a student first','error');return}
+  const artId=$('sellManualArticle').value
+  if(!artId){toast('Select an article','error');return}
+  const art=ALL_ARTICLES.find(a=>a.id===artId)
+  const needsSize=art&&art.has_sizes&&art.sizes?.length
+  const size=needsSize?$('sellManualSize').value:null
+  if(needsSize&&!size){toast('Select a size','error');return}
+  const qty=parseInt($('sellManualQty').value)||1
+  if(qty<1){toast('Quantity must be at least 1','error');return}
+  let q=sb.from('inv_items').select('*,inv_articles(name,selling_price,size_prices,category)').eq('article_id',artId).eq('status','in_stock')
+  if(size)q=q.eq('size',size)
+  const alreadyUsedIds=new Set(_sellItems.map(i=>i.id))
+  const{data:available}=await q.limit(qty+alreadyUsedIds.size)
+  const fresh=(available||[]).filter(i=>!alreadyUsedIds.has(i.id))
+  if(fresh.length<qty){
+    toast('Only '+fresh.length+' in stock'+(size?' for size '+size:''),'error')
+    if(!fresh.length)return
+  }
+  const toAdd=fresh.slice(0,qty)
+  toAdd.forEach(item=>{
+    _sellScannedCodes.add(item.qr_code)
+    _sellItems.push(item)
+  })
+  renderSellScannedItems()
+  $('sellBottomBar').style.display='block'
+  $('sellBtn').disabled=false
+  $('sellManualQty').value='1'
+  showManualStock(artId,size)
+  toast(toAdd.length+' x '+esc(art?.name||'item')+' added','success')
 }
 
 function startSellScan(){
@@ -1160,6 +1264,7 @@ function removeSellItem(idx){
   const removed=_sellItems.splice(idx,1)
   if(removed[0])_sellScannedCodes.delete(removed[0].qr_code)
   renderSellScannedItems()
+  if(!_sellItems.length&&_sellModeManual){$('sellBottomBar').style.display='none'}
 }
 
 function renderSellScannedItems(){
@@ -1210,8 +1315,8 @@ function renderSellScannedItems(){
 }
 
 function confirmSell(){
-  if(!_sellEid||!_sellItems.length){toast('No items scanned','error');return}
-  stopCamScanner('sell')
+  if(!_sellEid||!_sellItems.length){toast('No items selected','error');return}
+  if(!_sellModeManual)stopCamScanner('sell')
   const matched=detectSetsInItems(_sellItems)
   const inSet=new Set()
   matched.forEach(m=>m.itemIdxs.forEach(i=>inSet.add(i)))
@@ -1294,6 +1399,11 @@ function showSaleBill(isPartial){
 
 function resumeSellScan(){
   closeModal()
+  if(_sellModeManual){
+    $('sellManualWrap').style.display='block'
+    $('sellBottomBar').style.display='block'
+    return
+  }
   $('sellCamWrap').style.display='block'
   const readerId='sellCamReader'
   _camMode='sell'
@@ -1346,13 +1456,14 @@ function updatePartialDue(){
 }
 
 function cancelSell(){
-  stopCamScanner('sell')
+  if(!_sellModeManual)stopCamScanner('sell')
   _sellItems=[]
   _resetSellUI()
 }
 
 function _resetSellUI(){
   _sellItems=[];_sellEid=null;_sellStudentInfo=null;_sellScannedCodes.clear();window._sellIsPartial=false;window._sellPartialPaid=0;window._sellFinalTotal=0
+  _sellModeManual=false;window._sellModeManual=false
   $('sellScannedList').style.display='none'
   $('sellScannedItems').innerHTML=''
   $('sellSelectedStudent').style.display='none'
@@ -1360,6 +1471,13 @@ function _resetSellUI(){
   $('sellScanBtn').disabled=true
   $('sellBottomBar').style.display='none'
   $('sellClass').value=''
+  $('sellManualWrap').style.display='none'
+  $('sellManualArticle').value=''
+  $('sellManualSizeWrap').style.display='none'
+  $('sellManualStock').textContent=''
+  $('sellManualQty').value='1'
+  $('sellModeQr').style.background='var(--primary)';$('sellModeQr').style.color='#fff'
+  $('sellModeManual').style.background='var(--white)';$('sellModeManual').style.color='var(--ink)'
   _sellStudentsCache=[]
 }
 
