@@ -3451,27 +3451,40 @@ async function renderTodayPanel(){
     sb.from('teacher_attendance').select('teacher_id,status').eq('date',iso),
     sb.from('access_requests').select('*',{count:'exact',head:true}).eq('status','pending'),
     sb.from('teachers').select('teacher_id',{count:'exact',head:true}).eq('is_active',true),
-    sb.from('holidays').select('label,applies_to,holiday_type').eq('session_id',sid).eq('date',iso).maybeSingle(),
+    sb.from('holidays').select('label,applies_to,holiday_type,class_ids').eq('session_id',sid).eq('date',iso),
     getExamPrepHolidays(iso,iso)
   ])
-  const holidayToday=holR?.data||null
-  const isHoliday=!!holidayToday
+  const holRows=holR?.data||[]
+  const holidayClassIds=new Set()
+  let holidayToday=null
+  holRows.forEach(h=>{
+    if(h.class_ids&&h.class_ids.length){h.class_ids.forEach(c=>holidayClassIds.add(c))}
+    if(!holidayToday)holidayToday=h
+  })
+  const allClassIds=new Set((enr||[]).map(e=>e.class_id))
+  const isClassSpecificHoliday=holRows.length>0&&holidayClassIds.size>0&&![...allClassIds].every(c=>holidayClassIds.has(c))
+  const isHoliday=holRows.length>0&&!isClassSpecificHoliday
   const isSunday=today.getDay()===0
 
   // Only count attendance rows for students actually in this session.
+  // For class-specific holidays, exclude holiday-class students from stats.
+  const activeEnr=isClassSpecificHoliday?(enr||[]).filter(e=>!holidayClassIds.has(e.class_id)):(enr||[])
+  const activeEnrIds=new Set(activeEnr.map(e=>e.enrollment_id))
   const att=(attR.data||[]).filter(a=>enrById[a.enrollment_id])
-  const P=att.filter(a=>a.status==='P').length
-  const A=att.filter(a=>a.status==='A').length
-  const L=att.filter(a=>a.status==='L').length
-  const marked=att.length
-  const presentTotal=P+L   // late still counts as present in school
+  const activeAtt=isClassSpecificHoliday?att.filter(a=>activeEnrIds.has(a.enrollment_id)):att
+  const P=activeAtt.filter(a=>a.status==='P').length
+  const A=activeAtt.filter(a=>a.status==='A').length
+  const L=activeAtt.filter(a=>a.status==='L').length
+  const marked=activeAtt.length
+  const totalStudents_active=activeEnr.length
+  const presentTotal=P+L
   const pctPresent=marked?Math.round(presentTotal/marked*100):0
 
   // Class-wise present/total, and which sections haven't marked at all.
-  const bySection={}   // section_id -> {class, sec, total, marked, present, class_id}
+  const bySection={}
   ;(enr||[]).forEach(e=>{
     const k=e.section_id
-    if(!bySection[k])bySection[k]={cls:e.classes?.name||'?',sec:e.class_sections?.name||'?',class_id:e.class_id,total:0,marked:0,present:0}
+    if(!bySection[k])bySection[k]={cls:e.classes?.name||'?',sec:e.class_sections?.name||'?',class_id:e.class_id,total:0,marked:0,present:0,onHoliday:isClassSpecificHoliday&&holidayClassIds.has(e.class_id)}
     bySection[k].total++
   })
   att.forEach(a=>{
@@ -3481,7 +3494,7 @@ async function renderTodayPanel(){
   })
   const _classRank=n=>{const m={'nur':0,'nursery':0,'lkg':1,'ukg':2,'kg':1};const l=String(n).toLowerCase().trim();if(m[l]!=null)return m[l];const num=parseInt(l);return isNaN(num)?50+l.charCodeAt(0):2+num}
   const sections=Object.values(bySection).sort((x,y)=>(_classRank(x.cls)-_classRank(y.cls))||(x.sec||'').localeCompare(y.sec||''))
-  const notMarked=sections.filter(s=>s.marked===0&&!(_todayEPH[s.class_id]&&_todayEPH[s.class_id].has(iso)))
+  const notMarked=sections.filter(s=>s.marked===0&&!s.onHoliday&&!(_todayEPH[s.class_id]&&_todayEPH[s.class_id].has(iso)))
 
   // Staff present / absent today
   const tchToday=tchAttR.data||[]
@@ -3514,7 +3527,14 @@ async function renderTodayPanel(){
   const isOffDay=isSunday||(isFullHoliday&&holForStudents&&holForStaff)
 
   // Holiday / Sunday banner
-  if(isHoliday||isSunday){
+  if(isClassSpecificHoliday){
+    const holClassNames=[...new Set(sections.filter(s=>s.onHoliday).map(s=>s.cls))].sort((a,b)=>_classRank(a)-_classRank(b))
+    const label=holidayToday.label||'Holiday'
+    html+='<div style="display:flex;align-items:center;gap:12px;background:var(--indigo-100);border:1px solid var(--indigo);border-radius:12px;padding:14px 16px;margin:12px 0 4px">'
+      +'<div style="width:34px;height:34px;border-radius:9px;background:var(--indigo);display:flex;align-items:center;justify-content:center;flex-shrink:0"><svg viewBox="0 0 24 24" style="width:18px;height:18px;stroke:#fff;fill:none;stroke-width:2"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg></div>'
+      +'<div><div style="font-size:14px;font-weight:800;color:var(--indigo-dark)">'+esc(label)+'</div><div style="font-size:12px;color:var(--ink-soft);margin-top:1px">Holiday for '+esc(holClassNames.join(', '))+'. Attendance expected for other classes.</div></div>'
+      +'</div>'
+  } else if(isHoliday||isSunday){
     const label=isHoliday?(holidayToday.label||'Holiday'):'Sunday'
     const holMsg=isSunday?'No attendance is expected today.'
       :isAttOnlyHoliday?'Attendance will not be collected today. Classes and all other functions continue as normal.'
@@ -3527,7 +3547,7 @@ async function renderTodayPanel(){
       +'</div>'
   }
 
-  // On Sundays or full holidays, show limited stats and recent activity only
+  // On Sundays or full holidays (school-wide), show limited stats and recent activity only
   if(isSunday||isFullHoliday){
     html+='<div style="display:flex;gap:12px;flex-wrap:wrap;margin:12px 0 4px">'
       +(!holForStaff&&!isSunday?stat('Staff Present',staffPresent+' / '+staffTotal, staffAbsent+' absent'+(staffUnmarked?' · '+staffUnmarked+' unmarked':''), 'var(--grn,#216F40)'):'')
@@ -3546,7 +3566,8 @@ async function renderTodayPanel(){
   // ── Stat cards ──
   html+='<div style="display:flex;gap:12px;flex-wrap:wrap;margin:12px 0 4px">'
   if(!isAttOnlyHoliday){
-    html+=stat('Students Present',presentTotal+' / '+marked, pctPresent+'% of marked'+(marked<totalStudents?' · '+(totalStudents-marked)+' unmarked':''), pctPresent>=75?'var(--grn,#216F40)':'var(--warn,#E8A23D)')
+    const unmkd=totalStudents_active-marked
+    html+=stat('Students Present',presentTotal+' / '+marked, pctPresent+'% of marked'+(unmkd>0?' · '+unmkd+' unmarked':''), pctPresent>=75?'var(--grn,#216F40)':'var(--warn,#E8A23D)')
       +stat('Absent',A,'students today','#C0392B')
   }
   html+=stat('Staff Present',staffPresent+' / '+staffTotal, staffAbsent+' absent'+(staffUnmarked?' · '+staffUnmarked+' unmarked':''), 'var(--grn,#216F40)')
@@ -3571,6 +3592,11 @@ async function renderTodayPanel(){
     html+='<div style="max-height:260px;overflow-y:auto"><table style="width:100%;font-size:12px"><thead><tr>'
       +'<th style="text-align:left;padding:4px 6px">Class</th><th style="text-align:center;padding:4px 6px">Present</th><th style="text-align:center;padding:4px 6px">Total</th><th style="text-align:center;padding:4px 6px">%</th></tr></thead><tbody>'
     sections.forEach(s=>{
+      if(s.onHoliday){
+        html+='<tr style="opacity:.5"><td style="font-weight:600;padding:3px 6px">'+esc(s.cls)+'-'+esc(s.sec)+'</td>'
+          +'<td colspan="3" style="text-align:center;font-size:11px;color:var(--indigo);padding:3px 6px;font-style:italic">Holiday</td></tr>'
+        return
+      }
       const pc=s.marked?Math.round(s.present/s.marked*100):null
       const col=s.marked===0?'var(--ink-faint)':(pc>=75?'var(--grn,#216F40)':'var(--warn,#E8A23D)')
       html+='<tr><td style="font-weight:600;padding:3px 6px">'+esc(s.cls)+'-'+esc(s.sec)+'</td>'
