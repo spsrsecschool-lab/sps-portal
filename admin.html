@@ -2419,10 +2419,11 @@ tbody tr:hover td{background:var(--lav-50)}
             <div style="font-weight:700;font-size:13px" id="tbEdLabel"></div>
             <span onclick="tbCloseEditor()" style="cursor:pointer;font-size:20px;color:var(--ink-faint);line-height:1">&times;</span>
           </div>
+          <div id="tbEdExisting" style="display:none;margin-bottom:10px;border:1px solid var(--line);border-radius:8px;overflow:hidden"></div>
           <div style="margin-bottom:10px"><label style="display:flex;align-items:center;gap:6px;font-size:12.5px;cursor:pointer;font-weight:600"><input type="checkbox" id="tbEdAdj" onchange="tbAdjToggled()" style="accent-color:var(--indigo)"> Adjustment</label></div>
           <div id="tbEdNormal">
-            <div class="fg" style="margin-bottom:10px"><label style="font-size:11px;font-weight:600;color:var(--ink-soft)">Subject</label><select id="tbEdSubject" onchange="tbSubjectChanged()" style="width:100%;font-family:var(--font);font-size:12.5px;padding:7px 10px;border:1.5px solid var(--line);border-radius:var(--radius-sm)"></select></div>
-            <div class="fg" style="margin-bottom:10px"><label style="font-size:11px;font-weight:600;color:var(--ink-soft)">Teacher</label><select id="tbEdTeacher" onchange="tbTeacherChanged()" style="width:100%;font-family:var(--font);font-size:12.5px;padding:7px 10px;border:1.5px solid var(--line);border-radius:var(--radius-sm)"></select></div>
+            <div class="fg" style="margin-bottom:10px"><label style="font-size:11px;font-weight:600;color:var(--ink-soft)">SUBJECT</label><select id="tbEdSubject" onchange="tbSubjectChanged()" style="width:100%;font-family:var(--font);font-size:12.5px;padding:7px 10px;border:1.5px solid var(--line);border-radius:var(--radius-sm)"></select></div>
+            <div class="fg" style="margin-bottom:10px"><label style="font-size:11px;font-weight:600;color:var(--ink-soft)">TEACHER</label><select id="tbEdTeacher" onchange="tbTeacherChanged()" style="width:100%;font-family:var(--font);font-size:12.5px;padding:7px 10px;border:1.5px solid var(--line);border-radius:var(--radius-sm)"></select></div>
           </div>
           <div id="tbEdAdjWrap" style="display:none"><div class="fg" style="margin-bottom:10px"><label style="font-size:11px;font-weight:600;color:var(--ink-soft)">Teacher (optional)</label><select id="tbEdAdjTeacher" onchange="tbTeacherChanged()" style="width:100%;font-family:var(--font);font-size:12.5px;padding:7px 10px;border:1.5px solid var(--line);border-radius:var(--radius-sm)"></select></div></div>
           <div id="tbEdCombineWrap" style="display:none;border-top:1px solid var(--line);padding-top:10px;margin-bottom:10px"><div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--ink-soft);margin-bottom:6px">Also assign to</div><div id="tbEdCombineList"></div></div>
@@ -13728,7 +13729,7 @@ function renderBuilderGrid(){
   const cols=selCls.size?_tbCols.filter(c=>selCls.has(c.class_id)):_tbCols
   if(!cols.length){emp(w,'No sections for selected class.');return}
   const day=_tbDay
-  const eLk={};_tbEntries.forEach(e=>{if((e.days||[]).includes(day))eLk[e.slot_id+'|'+e.section_id]=e})
+  const eLk={};_tbEntries.forEach(e=>{if((e.days||[]).includes(day)){const k=e.slot_id+'|'+e.section_id;(eLk[k]=eLk[k]||[]).push(e)}})
   const aLk={};_tbAdjs.forEach(a=>{if((a.days||[]).includes(day))aLk[a.slot_id+'|'+a.section_id]=a})
   const tN={};ALL_TEACHERS.forEach(t=>{tN[t.teacher_id]=t.full_name})
   const sN={};ALL_SUBJECTS.forEach(s=>{sN[s.subject_id]=s.name})
@@ -13739,7 +13740,7 @@ function renderBuilderGrid(){
   visSlots.forEach(slot=>{
     if(slot.is_break)return
     const tMap={}
-    Object.entries(eLk).forEach(([k,e])=>{if(k.startsWith(slot.slot_id+'|')&&e.teacher_id){(tMap[e.teacher_id]=tMap[e.teacher_id]||[]).push({k,cls:e.class_id})}})
+    Object.entries(eLk).forEach(([k,entries])=>{entries.forEach(e=>{if(k.startsWith(slot.slot_id+'|')&&e.teacher_id){(tMap[e.teacher_id]=tMap[e.teacher_id]||[]).push({k,cls:e.class_id})}})})
     Object.entries(aLk).forEach(([k,a])=>{if(k.startsWith(slot.slot_id+'|')&&a.teacher_id){(tMap[a.teacher_id]=tMap[a.teacher_id]||[]).push({k,cls:a.class_id})}})
     Object.values(tMap).forEach(arr=>{
       const uniqCls=new Set(arr.map(x=>x.cls))
@@ -13760,15 +13761,21 @@ function renderBuilderGrid(){
     }
     h+='<tr><td style="position:sticky;left:0;z-index:1;background:var(--white);padding:7px 8px;border:1px solid var(--line);font-weight:700;white-space:nowrap;vertical-align:top"><div>'+esc(slot.name)+'</div><div style="font-weight:400;font-size:10px;color:var(--ink-soft)">'+st+' – '+et+'</div></td>'
     cols.forEach(c=>{
-      const k=slot.slot_id+'|'+c.section_id,e=eLk[k],a=aLk[k]
+      const k=slot.slot_id+'|'+c.section_id,entries=eLk[k]||[],a=aLk[k]
       const bs='cursor:pointer;text-align:center;padding:5px 4px;border:1px solid var(--line);vertical-align:top;min-width:95px;'
       const isClash=clashSet.has(k)
       const clashBg=isClash?'background:#fee2e2;border-color:#fca5a5;':''
-      if(e){
-        const comb=cols.filter(c2=>c2.class_id===c.class_id&&c2.section_id!==c.section_id&&eLk[slot.slot_id+'|'+c2.section_id]?.teacher_id===e.teacher_id&&eLk[slot.slot_id+'|'+c2.section_id]?.subject_id===e.subject_id)
-        const cb=comb.length?'<div style="font-size:8px;color:var(--indigo);font-weight:700;margin-top:1px">COMBINED</div>':''
+      if(entries.length){
+        let cellH=''
+        entries.forEach((e,ei)=>{
+          if(ei>0)cellH+='<div style="border-top:1px dashed var(--line);margin:2px 0"></div>'
+          const comb=cols.filter(c2=>c2.class_id===c.class_id&&c2.section_id!==c.section_id&&(eLk[slot.slot_id+'|'+c2.section_id]||[]).some(oe=>oe.teacher_id===e.teacher_id&&oe.subject_id===e.subject_id))
+          const cb=comb.length?'<div style="font-size:8px;color:var(--indigo);font-weight:700">COMBINED</div>':''
+          cellH+='<div style="font-weight:700;font-size:11px">'+esc(sN[e.subject_id]||'—')+'</div><div style="font-size:9.5px;color:var(--ink-soft)">'+esc(tN[e.teacher_id]||'—')+'</div>'+cb
+        })
+        if(entries.length>1)cellH+='<div style="font-size:8px;color:var(--primary);font-weight:700;margin-top:1px">ELECTIVE</div>'
         const clashBadge=isClash?'<div style="font-size:8px;color:#dc2626;font-weight:700;margin-top:1px">CLASH</div>':''
-        h+='<td data-slot="'+slot.slot_id+'" data-sec="'+c.section_id+'" data-cls="'+c.class_id+'" onclick="tbCellClick(this)" style="'+bs+clashBg+'"><div style="font-weight:700;font-size:11.5px">'+esc(sN[e.subject_id]||'—')+'</div><div style="font-size:10px;color:var(--ink-soft)">'+esc(tN[e.teacher_id]||'—')+'</div>'+cb+clashBadge+'</td>'
+        h+='<td data-slot="'+slot.slot_id+'" data-sec="'+c.section_id+'" data-cls="'+c.class_id+'" onclick="tbCellClick(this)" style="'+bs+clashBg+'">'+cellH+clashBadge+'</td>'
       }else if(a){
         const clashBadgeA=isClash?'<div style="font-size:8px;color:#dc2626;font-weight:700;margin-top:1px">CLASH</div>':''
         h+='<td data-slot="'+slot.slot_id+'" data-sec="'+c.section_id+'" data-cls="'+c.class_id+'" onclick="tbCellClick(this)" style="'+bs+(isClash?clashBg:'background:var(--warn-soft)')+'"><div style="font-weight:700;font-size:10px;color:var(--warn);letter-spacing:.03em">ADJUSTMENT</div>'+(a.teacher_id?'<div style="font-size:10px;color:var(--ink-soft)">'+esc(tN[a.teacher_id]||'—')+'</div>':'')+clashBadgeA+'</td>'
@@ -13802,32 +13809,45 @@ function tbCellClick(td){
   const secName=(_tbCols.find(c=>c.section_id===secId)||{}).name||'?'
   $('tbEdLabel').textContent=clsName+'-'+secName+' · '+slotName+' ('+_tbDay+')'
   const day=_tbDay
-  const curEntry=_tbEntries.find(e=>e.slot_id===slotId&&e.section_id===secId&&(e.days||[]).includes(day))
+  const curEntries=_tbEntries.filter(e=>e.slot_id===slotId&&e.section_id===secId&&(e.days||[]).includes(day))
   const curAdj=_tbAdjs.find(a=>a.slot_id===slotId&&a.section_id===secId&&(a.days||[]).includes(day))
+  // Show existing entries
+  const exWrap=$('tbEdExisting')
+  if(curEntries.length){
+    const tN={};ALL_TEACHERS.forEach(t=>{tN[t.teacher_id]=t.full_name})
+    const sN={};ALL_SUBJECTS.forEach(s=>{sN[s.subject_id]=s.name})
+    exWrap.style.display='block'
+    exWrap.innerHTML='<div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--ink-soft);padding:6px 8px 4px;background:var(--lav-50)">Current'+(curEntries.length>1?' (Elective)':'')+'</div>'
+      +curEntries.map((e,i)=>'<div style="display:flex;justify-content:space-between;align-items:center;padding:5px 8px;border-top:1px solid var(--line);font-size:12px">'
+        +'<span><b>'+esc(sN[e.subject_id]||'—')+'</b> · '+esc(tN[e.teacher_id]||'—')+'</span>'
+        +'<button onclick="tbRemoveOneEntry('+i+')" style="background:none;border:none;color:var(--danger);cursor:pointer;font-size:14px;padding:2px 4px" title="Remove">&times;</button>'
+        +'</div>').join('')
+  }else{exWrap.style.display='none'}
   const subSel=$('tbEdSubject')
   subSel.innerHTML='<option value="">— Select subject —</option>'+ALL_SUBJECTS.map(s=>'<option value="'+s.subject_id+'">'+esc(s.name)+'</option>').join('')
   const adjTSel=$('tbEdAdjTeacher')
   adjTSel.innerHTML='<option value="">— No teacher —</option>'+ALL_TEACHERS.filter(t=>t.is_active).map(t=>'<option value="'+t.teacher_id+'">'+esc(t.full_name)+'</option>').join('')
   const adjCb=$('tbEdAdj')
-  if(curAdj&&!curEntry){
+  if(curAdj&&!curEntries.length){
     adjCb.checked=true;tbAdjToggled()
     adjTSel.value=curAdj.teacher_id||''
   }else{
     adjCb.checked=false;tbAdjToggled()
-    if(curEntry){
-      subSel.value=curEntry.subject_id||''
+    if(curEntries.length===1&&!window._tbAddingElective){
+      subSel.value=curEntries[0].subject_id||''
       tbSubjectChanged()
-      setTimeout(()=>{$('tbEdTeacher').value=curEntry.teacher_id||'';tbTeacherChanged()},0)
+      setTimeout(()=>{$('tbEdTeacher').value=curEntries[0].teacher_id||'';tbTeacherChanged()},0)
     }else{
       $('tbEdTeacher').innerHTML='<option value="">— Select subject first —</option>'
     }
   }
+  window._tbAddingElective=false
   const otherSecs=_tbCols.filter(c=>c.class_id===clsId&&c.section_id!==secId)
   const combWrap=$('tbEdCombineWrap')
   if(otherSecs.length){
     combWrap.style.display='block'
     $('tbEdCombineList').innerHTML=otherSecs.map(c=>{
-      const oEntry=curEntry?_tbEntries.find(e=>e.slot_id===slotId&&e.section_id===c.section_id&&(e.days||[]).includes(day)&&e.subject_id===curEntry.subject_id&&e.teacher_id===curEntry.teacher_id):null
+      const oEntry=curEntries.length===1?_tbEntries.find(e=>e.slot_id===slotId&&e.section_id===c.section_id&&(e.days||[]).includes(day)&&e.subject_id===curEntries[0].subject_id&&e.teacher_id===curEntries[0].teacher_id):null
       return '<label style="display:flex;align-items:center;gap:6px;font-size:12px;cursor:pointer;margin-bottom:4px"><input type="checkbox" class="tbCombChk" value="'+c.section_id+'" '+(oEntry?'checked':'')+' style="accent-color:var(--indigo)"> '+esc(c.name)+'</label>'
     }).join('')
   }else{combWrap.style.display='none'}
@@ -13887,6 +13907,21 @@ function tbCloseEditor(){
   _tbEdCell=null
 }
 
+function tbRemoveOneEntry(idx){
+  if(!_tbEdCell)return
+  const{slotId,secId}=_tbEdCell,day=_tbDay
+  const curEntries=_tbEntries.filter(e=>e.slot_id===slotId&&e.section_id===secId&&(e.days||[]).includes(day))
+  if(idx>=curEntries.length)return
+  const entry=curEntries[idx]
+  const nd=(entry.days||[]).filter(d=>d!==day)
+  if(!nd.length)_tbEntries=_tbEntries.filter(x=>x!==entry)
+  else entry.days=nd
+  _tbDirty=true;tbUpdateDirtyUI()
+  window._tbAddingElective=true
+  tbCellClick(_tbEdCell.td)
+  renderBuilderGrid()
+}
+
 function tbSaveCell(){
   if(!_tbEdCell)return
   const{slotId,secId,clsId}=_tbEdCell,day=_tbDay
@@ -13894,12 +13929,14 @@ function tbSaveCell(){
   if(!isAdj){
     const subId=$('tbEdSubject')?.value,tid=$('tbEdTeacher')?.value
     if(!subId||!tid){toast('Select subject and teacher','error');return}
+    const curEntries=_tbEntries.filter(e=>e.slot_id===slotId&&e.section_id===secId&&(e.days||[]).includes(day))
+    if(curEntries.some(e=>e.subject_id===subId&&e.teacher_id===tid)){toast('Already assigned','error');return}
   }
   const sections=[secId]
   document.querySelectorAll('.tbCombChk:checked').forEach(cb=>{if(!sections.includes(cb.value))sections.push(cb.value)})
   for(const sid of sections){
-    tbRemoveDay(slotId,sid,day)
     if(isAdj){
+      tbRemoveDay(slotId,sid,day)
       const tid=$('tbEdAdjTeacher')?.value||null
       tbAddAdj(slotId,sid,clsId,day,tid)
     }else{
