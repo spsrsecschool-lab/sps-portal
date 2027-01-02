@@ -3474,13 +3474,14 @@ async function renderTodayPanel(){
   const enrById={}; (enr||[]).forEach(e=>{enrById[e.enrollment_id]=e})
   const totalStudents=(enr||[]).length
 
-  const[attR,tchAttR,reqR,tchAllR,holR,_todayEPH]=await Promise.all([
+  const[attR,tchAttR,reqR,tchAllR,holR,_todayEPH,hdReqR]=await Promise.all([
     sb.from('student_attendance').select('enrollment_id,status').eq('date',iso),
     sb.from('teacher_attendance').select('teacher_id,status').eq('date',iso),
     sb.from('access_requests').select('*',{count:'exact',head:true}).eq('status','pending'),
     sb.from('teachers').select('teacher_id',{count:'exact',head:true}).eq('is_active',true),
     sb.from('holidays').select('label,applies_to,holiday_type,class_ids').eq('session_id',sid).eq('date',iso),
-    getExamPrepHolidays(iso,iso)
+    getExamPrepHolidays(iso,iso),
+    sb.from('halfday_requests').select('id,enrollment_id,reason,status,created_at,requested_by').eq('session_id',sid).in('status',['pending','forwarded']).order('created_at',{ascending:false}).limit(20)
   ])
   const holRows=holR?.data||[]
   const holidayClassIds=new Set()
@@ -3538,6 +3539,8 @@ async function renderTodayPanel(){
   const newAdmToday=(enr||[]).filter(e=>e.readmission_date && String(e.readmission_date).slice(0,10)===iso).length
 
   const pendingReq=reqR.count||0
+  const hdReqs=hdReqR?.data||[]
+  const hdReqCount=hdReqs.length
 
   // ── Render ──
   const stat=(label,val,sub,color)=>'<div style="flex:1;min-width:120px;background:var(--lav-50);border:1px solid var(--line);border-radius:12px;padding:12px 14px">'
@@ -3581,6 +3584,7 @@ async function renderTodayPanel(){
       +(!holForStaff&&!isSunday?stat('Staff Present',staffPresent+' / '+staffTotal, staffAbsent+' absent'+(staffUnmarked?' · '+staffUnmarked+' unmarked':''), 'var(--grn,#216F40)'):'')
       +stat('Pending Requests',pendingReq, pendingReq?'need your review':'all clear', pendingReq?'#C0392B':'var(--ink-soft)')
       +stat('New Admissions',newAdmToday,'today')
+      +(hdReqCount?'<div onclick="openCaSub(\'ca-hdreq\');goTo(\'attendance\',document.querySelector(\'.sb-item[onclick*=attendance]\'))" style="flex:1;min-width:120px;background:#F5F3FF;border:1px solid #DDD6FE;border-radius:12px;padding:12px 14px;cursor:pointer"><div style="font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:#7C3AED;font-weight:700">Half Day Requests</div><div style="font-size:24px;font-weight:800;color:#6D28D9;margin-top:2px">'+hdReqCount+'</div><div style="font-size:11px;color:var(--ink-soft);margin-top:1px">awaiting approval</div></div>':'')
       +'</div>'
     const feedH=await buildRecentFeed()
     html+='<div style="margin-top:16px"><div style="font-size:12px;font-weight:700;color:var(--ink-soft);margin-bottom:8px">Recent activity</div>'
@@ -3601,6 +3605,7 @@ async function renderTodayPanel(){
   html+=stat('Staff Present',staffPresent+' / '+staffTotal, staffAbsent+' absent'+(staffUnmarked?' · '+staffUnmarked+' unmarked':''), 'var(--grn,#216F40)')
     +stat('Pending Requests',pendingReq, pendingReq?'need your review':'all clear', pendingReq?'#C0392B':'var(--ink-soft)')
     +stat('New Admissions',newAdmToday,'today')
+    +(hdReqCount?'<div onclick="openCaSub(\'ca-hdreq\');goTo(\'attendance\',document.querySelector(\'.sb-item[onclick*=attendance]\'))" style="flex:1;min-width:120px;background:#F5F3FF;border:1px solid #DDD6FE;border-radius:12px;padding:12px 14px;cursor:pointer"><div style="font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:#7C3AED;font-weight:700">Half Day Requests</div><div style="font-size:24px;font-weight:800;color:#6D28D9;margin-top:2px">'+hdReqCount+'</div><div style="font-size:11px;color:var(--ink-soft);margin-top:1px">awaiting approval</div></div>':'')
     +'</div>'
 
   // ── Live class snapshot — prominent section ──
@@ -3644,6 +3649,25 @@ async function renderTodayPanel(){
     html+='<div style="background:var(--grn-100);border:1px solid var(--grn);border-radius:8px;padding:10px;font-size:12px;color:var(--grn,#216F40);font-weight:600">All sections have marked attendance.</div>'
   }else{html+='<p style="font-size:12px;color:var(--ink-faint)">—</p>'}
   html+='</div>'
+  // Half Day Requests panel (below not-marked)
+  if(hdReqCount){
+    html+='<div style="background:var(--white);border:1px solid #DDD6FE;border-radius:10px;padding:12px 14px;margin-top:10px">'
+      +'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><div style="font-size:12px;font-weight:700;color:#6D28D9">Half Day Requests ('+hdReqCount+')</div>'
+      +'<button class="btn btn-soft btn-sm" style="font-size:11px;padding:3px 10px;background:#F5F3FF;color:#6D28D9;border:1px solid #DDD6FE" onclick="goTo(\'attendance\',document.querySelector(\'.sb-item[onclick*=attendance]\'));setTimeout(()=>openCaSub(\'ca-hdreq\'),100)">Review All</button></div>'
+    const tIds=[...new Set(hdReqs.map(r=>r.requested_by).filter(Boolean))]
+    const tMap={}
+    if(tIds.length&&window._hdReqTeacherMap){Object.assign(tMap,window._hdReqTeacherMap)}
+    hdReqs.slice(0,5).forEach(r=>{
+      const en=enrById[r.enrollment_id]||{}
+      const stName=en.classes?(en.classes.name||''):'?'
+      const secName=en.class_sections?.name||''
+      const stInfo=en.enrollment_id?'<b>Student</b> in '+esc(stName)+(secName?'-'+esc(secName):''):'Unknown'
+      const badge=r.status==='forwarded'?'<span style="background:#DBEAFE;color:#1E40AF;font-size:9px;font-weight:700;padding:2px 6px;border-radius:999px;margin-left:6px">Forwarded</span>':'<span style="background:#FEF9C3;color:#92400E;font-size:9px;font-weight:700;padding:2px 6px;border-radius:999px;margin-left:6px">Pending</span>'
+      html+='<div class="log-row"><div class="log-dot" style="background:#7C3AED"></div><div style="flex:1"><div class="txt">'+stInfo+badge+'</div><div class="ts">'+(r.reason?esc(r.reason)+' · ':'')+rel(r.created_at)+'</div></div></div>'
+    })
+    if(hdReqCount>5)html+='<div style="font-size:11px;color:var(--ink-faint);margin-top:4px">+'+(hdReqCount-5)+' more…</div>'
+    html+='</div>'
+  }
   html+='</div></div>'
   } // end !isAttOnlyHoliday
 

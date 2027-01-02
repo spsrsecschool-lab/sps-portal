@@ -239,6 +239,10 @@ tbody tr:hover td{background:var(--lav-50)}
         <div class="stat-card"><span class="lbl">My Classes</span><span class="val" id="stClasses">—</span><span class="sub">In your wing</span></div>
       </div>
       <div id="dashLiveTT"></div>
+      <div id="dashHdReqCard" class="card" style="margin-top:18px;display:none;cursor:pointer;border-left:4px solid var(--warn)" onclick="goTo('halfday',document.querySelector('.sb-item[onclick*=halfday]'))">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><h3 style="margin:0">Half Day Requests</h3><span id="dashHdBadge" style="background:var(--warn);color:#fff;font-size:11px;font-weight:700;min-width:22px;height:22px;border-radius:11px;display:flex;align-items:center;justify-content:center;padding:0 7px">0</span></div>
+        <div id="dashHdReqList"><div class="empty">Loading…</div></div>
+      </div>
       <div class="grid-2" style="margin-top:18px">
         <div class="card"><h3>Attendance not marked yet</h3><div id="dashAtt"><div class="empty">Loading…</div></div></div>
         <div class="card"><h3>Staff absent today</h3><div id="dashStaff"><div class="empty">Loading…</div></div></div>
@@ -581,6 +585,8 @@ async function loadDashboard(){
   // Live timetable
   buildCoordLiveSnapshot(t,isSun||!!hol)
 
+  // Half day requests on dashboard
+  loadDashHdReqs()
   // Recent activity
   loadDashActivity()
 }
@@ -1505,6 +1511,33 @@ async function sendCompose(){
 }
 async function adminId(){const{data}=await sb.from('admins').select('admin_id').limit(1);return data?.[0]?.admin_id}
 
+// ═══════════ DASHBOARD HALF DAY REQUESTS ═══════════
+async function loadDashHdReqs(){
+  const card=$('dashHdReqCard'),list=$('dashHdReqList'),badge=$('dashHdBadge')
+  if(!card)return
+  const secIds=MY_SECTIONS.map(s=>s.section_id)
+  if(!secIds.length){card.style.display='none';return}
+  const{data:reqs}=await sb.from('halfday_requests').select('*').eq('session_id',SESS?.session_id||'').eq('status','pending').order('created_at',{ascending:false}).limit(10)
+  if(!reqs||!reqs.length){card.style.display='none';return}
+  const eids=[...new Set(reqs.map(r=>r.enrollment_id))]
+  const{data:enr}=await sb.from('student_enrollments').select('enrollment_id,roll_no,section_id,classes(name),class_sections(name),students(full_name,father_name,father_mobile,mother_mobile)').in('enrollment_id',eids).eq('session_id',SESS?.session_id||'')
+  const enrMap={};(enr||[]).forEach(e=>enrMap[e.enrollment_id]=e)
+  const tIds=[...new Set(reqs.map(r=>r.requested_by).filter(Boolean))]
+  const{data:tchs}=tIds.length?await sb.from('teachers').select('teacher_id,full_name').in('teacher_id',tIds):{data:[]}
+  const tMap={};(tchs||[]).forEach(t=>tMap[t.teacher_id]=t.full_name)
+  const filtered=reqs.filter(r=>{const en=enrMap[r.enrollment_id];return en&&secIds.includes(en.section_id)})
+  if(!filtered.length){card.style.display='none';return}
+  card.style.display='block'
+  badge.textContent=filtered.length
+  list.innerHTML=filtered.map(r=>{
+    const en=enrMap[r.enrollment_id]||{};const st=en.students||{}
+    const cls=(en.classes?.name||'')+(en.class_sections?.name?'-'+en.class_sections.name:'')
+    const phone=st.father_mobile||st.mother_mobile||''
+    const callBtn=phone?'<a href="tel:'+esc(phone)+'" onclick="event.stopPropagation()" style="display:inline-flex;align-items:center;gap:3px;background:#DCFCE7;color:#166534;font-size:10px;font-weight:700;padding:3px 8px;border-radius:999px;text-decoration:none"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg>'+esc(phone)+'</a>':''
+    return '<div class="log-row"><div class="log-dot" style="background:var(--warn)"></div><div style="flex:1"><div class="txt"><b>'+esc(st.full_name||'—')+'</b> · '+esc(cls)+' · Roll '+esc(en.roll_no||'—')+' '+callBtn+'</div><div class="ts">by '+esc(tMap[r.requested_by]||'Teacher')+' · '+rel(r.created_at)+(r.reason?' — '+esc(r.reason):'')+'</div></div></div>'
+  }).join('')
+}
+
 // ═══════════ HALF DAY REQUESTS ═══════════
 let _hdTab='pending', _hdRequests=[]
 function switchHdTab(tab,btn){
@@ -1615,6 +1648,7 @@ async function hdDoReject(id){
 
 // Real-time subscription for half-day requests
 sb.channel('halfday-req-coord').on('postgres_changes',{event:'*',schema:'public',table:'halfday_requests'},()=>{
+  if($('page-dashboard')?.classList.contains('active'))loadDashHdReqs()
   if($('page-halfday')?.classList.contains('active'))loadHdRequests()
   else{
     const secIds=MY_SECTIONS.map(s=>s.section_id)
