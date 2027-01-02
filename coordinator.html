@@ -115,6 +115,18 @@ tbody tr:hover td{background:var(--lav-50)}
 .msheet thead th{background:var(--lav-50);font-weight:700;text-transform:uppercase;font-size:10px;letter-spacing:.03em;position:sticky;top:0;z-index:1}
 .msheet .rollfix{position:sticky;left:0;background:#fff;z-index:1}
 .map-tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.att-scroll{max-height:72vh;overflow:auto;position:relative}
+.att-scroll table{border-collapse:separate;border-spacing:0}
+.att-scroll thead th{position:sticky;background:var(--lav-100);z-index:4}
+.att-scroll thead tr.mrow th{top:0;height:44px;padding:0 12px;box-sizing:border-box;z-index:6;text-align:left;font-weight:800;font-size:13px;color:var(--ink)}
+.att-scroll thead tr.hrow th{top:44px;z-index:5}
+.att-scroll .rollcol{position:sticky;left:0;background:var(--white);z-index:3}
+.att-scroll thead .hrow .rollcol{background:var(--lav-100);z-index:7}
+.cell-p{background:#E4F7EE!important;color:#1A7A4A;font-weight:700;text-align:center;font-size:11px}
+.cell-a{background:#FCE7EA!important;color:#C73E54;font-weight:700;text-align:center;font-size:11px}
+.cell-l{background:#FCF1E0!important;color:#C47A20;font-weight:700;text-align:center;font-size:11px}
+.cell-h{background:#F0F0F0!important;color:#888;font-weight:700;text-align:center;font-size:11px}
+.cell-hd{background:#E3F2FD!important;color:#1565C0;font-weight:700;text-align:center;font-size:11px}
 #toast{position:fixed;bottom:24px;right:24px;z-index:9999;display:flex;flex-direction:column;gap:8px;max-width:360px}
 .toast-item{padding:12px 18px;border-radius:12px;font-size:13px;font-weight:600;box-shadow:0 8px 24px rgba(0,0,0,.18);animation:slidein .2s ease}
 .toast-success{background:var(--success);color:#fff}.toast-error{background:var(--danger);color:#fff}.toast-info{background:var(--teal);color:#fff}
@@ -829,71 +841,88 @@ async function loadAttCalendarView(el,fromDate,toDate,year,month,lastDay,classId
     const{data}=await sb.from('student_attendance').select('enrollment_id,status,date').in('enrollment_id',batch).gte('date',fromDate).lte('date',toDate)
     allAtt=allAtt.concat(data||[])
   }
-  const attMap={};allAtt.forEach(a=>{attMap[a.enrollment_id+'_'+a.date]=a.status})
+  const attMap={};allAtt.forEach(a=>{if(!attMap[a.enrollment_id])attMap[a.enrollment_id]={};attMap[a.enrollment_id][a.date]=a.status})
 
-  const{data:hols}=await sb.from('holidays').select('date').eq('session_id',SESS?.session_id||'').gte('date',fromDate).lte('date',toDate)
-  const holDates=new Set((hols||[]).map(h=>h.date))
+  const{data:hols}=await sb.from('holidays').select('date,class_ids').eq('session_id',SESS?.session_id||'').gte('date',fromDate).lte('date',toDate)
+  const holSet=new Set((hols||[]).filter(h=>!h.class_ids||h.class_ids.includes(classId)).map(h=>h.date))
 
-  const dates=[]
+  const monthStr=String(month).padStart(2,'0')
+  const days=[]
   for(let d=1;d<=lastDay;d++){
-    const dt=new Date(year,month-1,d)
-    const dow=dt.getDay()
-    const ds=year+'-'+String(month).padStart(2,'0')+'-'+String(d).padStart(2,'0')
-    if(dow===0)continue
-    dates.push({day:d,ds,isHol:holDates.has(ds),dayName:['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][dow]})
+    const dateStr=year+'-'+monthStr+'-'+String(d).padStart(2,'0')
+    const dow=new Date(dateStr+'T12:00:00').getDay()
+    days.push({dateStr,dayLabel:String(d).padStart(2,'0')+'/'+monthStr,dayName:['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][dow],isSun:dow===0,isHol:holSet.has(dateStr)})
   }
+  const workingDays=days.filter(d=>!d.isSun&&!d.isHol).length
+  const monthName=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][month-1]+' '+year
 
-  const statusColors={P:'var(--success)',A:'var(--danger)',L:'#e6a817','½':'#f59e0b','×':'var(--ink-faint)'}
-  const statusLabels=['P','A','L','½','×']
-
-  let html='<div class="card"><div class="table-wrap"><table style="font-size:12px"><thead><tr><th style="position:sticky;left:0;background:var(--card);z-index:2;min-width:40px">Sec</th><th style="position:sticky;left:40px;background:var(--card);z-index:2;min-width:30px">R#</th><th style="position:sticky;left:70px;background:var(--card);z-index:2;min-width:130px">Name</th>'
-  dates.forEach(d=>{
-    html+='<th style="text-align:center;min-width:32px;'+(d.isHol?'background:var(--lav-100)':'')+'">'
-    html+='<div style="font-size:9px;color:var(--ink-faint)">'+d.dayName+'</div><div>'+d.day+'</div></th>'
-  })
-  html+='<th style="min-width:30px">P</th><th style="min-width:30px">A</th><th>%</th></tr></thead><tbody>'
+  const ncols=3+days.length+3
+  let html='<div class="card"><div class="att-scroll"><table style="min-width:800px">'
+    +'<thead>'
+    +'<tr class="mrow"><th class="rollcol" colspan="'+ncols+'">'+monthName+' — Working Days: '+workingDays+'</th></tr>'
+    +'<tr class="hrow">'
+    +'<th class="rollcol" style="min-width:50px">Roll</th>'
+    +'<th style="min-width:130px">Student Name</th>'
+    +'<th style="min-width:130px">Father\'s Name</th>'
+  days.forEach(d=>{const bg=d.isSun||d.isHol?'background:#F0F0F0;color:#888':'';html+='<th style="text-align:center;padding:8px 4px;min-width:48px;'+bg+'">'+d.dayLabel+'<br><span style="font-size:9px;font-weight:400">'+d.dayName+'</span></th>'})
+  html+='<th style="text-align:center">P</th><th style="text-align:center">A</th><th style="text-align:center">%</th></tr></thead><tbody>'
 
   stuList.forEach(stu=>{
-    const sec=(SECTION_INFO[stu.section_id]||{}).name||'?'
-    let pCount=0,aCount=0,total=0
-    html+='<tr><td style="position:sticky;left:0;background:var(--card);z-index:1;font-weight:600">'+esc(sec)+'</td>'
-    html+='<td style="position:sticky;left:40px;background:var(--card);z-index:1" class="mono">'+(stu.roll_no||'')+'</td>'
-    html+='<td style="position:sticky;left:70px;background:var(--card);z-index:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:130px">'+esc(stu.full_name||'')+'</td>'
-    dates.forEach(d=>{
-      if(d.isHol){html+='<td style="text-align:center;background:var(--lav-100)">H</td>';return}
-      const st=attMap[stu.enrollment_id+'_'+d.ds]||''
-      if(st==='P'||st==='L')pCount++
+    let pCount=0,aCount=0,lCount=0
+    html+='<tr>'
+    html+='<td class="rollcol" style="font-weight:700;font-family:var(--mono)">'+esc(stu.roll_no||'—')+'</td>'
+    html+='<td style="font-weight:600;white-space:nowrap">'+esc(stu.full_name||stu.students?.full_name||'?')+'</td>'
+    html+='<td style="white-space:nowrap;color:var(--ink-soft)">'+esc(stu.father_name||stu.students?.father_name||'—')+'</td>'
+    days.forEach(d=>{
+      if(d.isSun){html+='<td class="cell-h" style="font-size:10px">—</td>';return}
+      if(d.isHol){html+='<td class="cell-h" style="font-size:10px">H</td>';return}
+      const st=(attMap[stu.enrollment_id]||{})[d.dateStr]||''
+      if(st==='P')pCount++
       if(st==='A')aCount++
-      if(st)total++
-      const color=statusColors[st]||'transparent'
-      html+='<td style="text-align:center;cursor:pointer;position:relative" onclick="cycleAttStatus(this,\''+stu.enrollment_id+'\',\''+d.ds+'\')">'
-      if(st)html+='<span style="display:inline-block;width:24px;height:24px;line-height:24px;border-radius:6px;background:'+color+';color:#fff;font-size:11px;font-weight:700">'+esc(st)+'</span>'
-      else html+='<span style="color:var(--ink-faint)">·</span>'
-      html+='</td>'
+      if(st==='L'){lCount++;pCount++}
+      const ck=' style="cursor:pointer" onclick="caToggleAtt(this,\''+stu.enrollment_id+'\',\''+d.dateStr+'\')"'
+      if(st==='P'){html+='<td class="cell-p"'+ck+'>P</td>'}
+      else if(st==='A'){html+='<td class="cell-a"'+ck+'>A</td>'}
+      else if(st==='L'){html+='<td class="cell-l"'+ck+'>L</td>'}
+      else{html+='<td style="text-align:center;color:var(--ink-faint);font-size:10px;cursor:pointer" onclick="caToggleAtt(this,\''+stu.enrollment_id+'\',\''+d.dateStr+'\')">—</td>'}
     })
-    const pct=total>0?Math.round(pCount/total*100):0
-    html+='<td class="mono" style="color:var(--success);font-weight:700">'+pCount+'</td><td class="mono" style="color:var(--danger);font-weight:700">'+aCount+'</td>'
-    html+='<td><span class="mono" style="font-weight:700;color:'+(pct>=75?'var(--success)':pct>=50?'var(--warn)':'var(--danger)')+'">'+pct+'%</span></td></tr>'
+    const pct=(pCount+aCount)>0?Math.round(pCount/(pCount+aCount)*100):0
+    html+='<td style="text-align:center;font-weight:700;color:var(--success)">'+pCount+'</td>'
+      +'<td style="text-align:center;font-weight:700;color:var(--danger)">'+aCount+'</td>'
+      +'<td style="text-align:center;font-weight:700;color:'+(pct>=75?'var(--success)':pct>=50?'var(--warn)':'var(--danger)')+'">'+pct+'%</td></tr>'
   })
-  el.innerHTML=html+'</tbody></table></div></div>'
+  html+='</tbody></table></div></div>'
+  el.innerHTML=html
 }
 
-async function cycleAttStatus(td,enrollmentId,date){
-  const statuses=['P','A','L','½','×','']
-  const statusColors={P:'var(--success)',A:'var(--danger)',L:'#e6a817','½':'#f59e0b','×':'var(--ink-faint)'}
-  const span=td.querySelector('span')
-  const current=span?.textContent?.trim()||''
-  const idx=statuses.indexOf(current)
-  const next=statuses[(idx+1)%statuses.length]
-
-  if(next){
-    const color=statusColors[next]||'transparent'
-    td.innerHTML='<span style="display:inline-block;width:24px;height:24px;line-height:24px;border-radius:6px;background:'+color+';color:#fff;font-size:11px;font-weight:700">'+esc(next)+'</span>'
-    await sb.from('student_attendance').upsert({enrollment_id:enrollmentId,date,status:next,session_id:SESS?.session_id||''},{onConflict:'enrollment_id,date'})
-  }else{
-    td.innerHTML='<span style="color:var(--ink-faint)">·</span>'
-    await sb.from('student_attendance').delete().eq('enrollment_id',enrollmentId).eq('date',date)
+let _caPickerEl=null
+function caToggleAtt(td,eid,dateStr){
+  if(_caPickerEl){_caPickerEl.remove();_caPickerEl=null}
+  const r=td.getBoundingClientRect()
+  const pk=document.createElement('div')
+  pk.style.cssText='position:fixed;z-index:9999;background:#fff;border:1px solid var(--line);border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,.18);padding:6px;display:flex;gap:4px;font-size:12px;font-weight:700'
+  pk.style.left=Math.min(r.left,window.innerWidth-220)+'px'
+  pk.style.top=(r.bottom+4)+'px'
+  const opts=[{l:'P',c:'#1A7A4A',bg:'#E4F7EE',v:'P'},{l:'A',c:'#C73E54',bg:'#FCE7EA',v:'A'},{l:'L',c:'#C47A20',bg:'#FCF1E0',v:'L'},{l:'½',c:'#1565C0',bg:'#E3F2FD',v:'HD'},{l:'✕',c:'#888',bg:'#f5f5f5',v:'CLEAR'}]
+  opts.forEach(o=>{const b=document.createElement('button');b.textContent=o.l;b.style.cssText='border:none;border-radius:6px;padding:5px 10px;cursor:pointer;font-weight:700;font-size:13px;background:'+o.bg+';color:'+o.c;b.onmouseenter=()=>b.style.transform='scale(1.1)';b.onmouseleave=()=>b.style.transform='';b.onclick=()=>{pk.remove();_caPickerEl=null;caSetAttCoord(td,eid,dateStr,o.v)};pk.appendChild(b)})
+  document.body.appendChild(pk)
+  _caPickerEl=pk
+  const dismiss=e=>{if(!pk.contains(e.target)&&e.target!==td){pk.remove();_caPickerEl=null;document.removeEventListener('mousedown',dismiss)}}
+  setTimeout(()=>document.addEventListener('mousedown',dismiss),0)
+}
+async function caSetAttCoord(td,eid,dateStr,val){
+  if(val==='CLEAR'){
+    await sb.from('student_attendance').delete().eq('enrollment_id',eid).eq('date',dateStr)
+    td.className='';td.style.cssText='text-align:center;color:var(--ink-faint);font-size:10px;cursor:pointer';td.textContent='—'
+    toast('Cleared','success');return
   }
+  const attStatus=val==='HD'?'P':val
+  const{error}=await sb.from('student_attendance').upsert({enrollment_id:eid,date:dateStr,status:attStatus,session_id:SESS?.session_id||''},{onConflict:'enrollment_id,date'})
+  if(error){toast('Failed: '+error.message,'error');return}
+  const cls={P:'cell-p',A:'cell-a',L:'cell-l',HD:'cell-hd'}
+  const txt={P:'P',A:'A',L:'L',HD:'½'}
+  td.className=cls[val]||'';td.style.cursor='pointer';td.textContent=txt[val]||'—'
+  toast(txt[val]+' saved','success')
 }
 
 // ═══ MARKS MONITOR ═══
