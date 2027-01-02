@@ -744,6 +744,7 @@ let ME = null;                 // admin_id
 
 function $(id){ return document.getElementById(id) }
 function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])) }
+const sdo=g=>(g||'').toLowerCase()==='female'?'d/o':'s/o'
 function loadData(k,d){try{return JSON.parse(localStorage.getItem(k))||d}catch{return d}}
 function saveData(k,v){localStorage.setItem(k,JSON.stringify(v))}
 
@@ -1054,6 +1055,11 @@ async function loadAll(){
       // Misc fees: unlocked ones for this session (already carry class_id/section_id).
       const{data:mfRows}=await sb.from('misc_fees').select('*').eq('session_id',viewSession||'');
       miscFees=mfRows||[];
+      // Affidavit fee from app_config (school-wide, not per-class)
+      const{data:affCfg}=await sb.from('app_config').select('value').eq('key','affidavit_fee_amount').maybeSingle()
+      if(affCfg?.value){
+        miscFees.push({misc_fee_id:'affidavit_fee',session_id:viewSession,name:'Affidavit Fee',amount:+affCfg.value,fee_type:'affidavit',is_collection_unlocked:true,class_id:null,section_id:null})
+      }
 
       // Payment status for both (single source of truth, shared with teachers).
       const efPayIds=examFees.map(f=>f.exam_fee_id);
@@ -1752,6 +1758,10 @@ async function refreshExtraFeePays(){
     // Re-fetch misc fees
     const{data:mfRows}=await sb.from('misc_fees').select('*').eq('session_id',viewSession||'');
     if(mfRows)miscFees=mfRows;
+    const{data:affCfg2}=await sb.from('app_config').select('value').eq('key','affidavit_fee_amount').maybeSingle()
+    if(affCfg2?.value){
+      miscFees.push({misc_fee_id:'affidavit_fee',session_id:viewSession,name:'Affidavit Fee',amount:+affCfg2.value,fee_type:'affidavit',is_collection_unlocked:true,class_id:null,section_id:null})
+    }
     // Re-fetch payments (use selectInChunks to avoid Supabase 1000-row default limit)
     const efPayIds=examFees.map(f=>f.exam_fee_id);
     const mfPayIds=miscFees.map(f=>f.misc_fee_id);
@@ -3562,7 +3572,7 @@ async function blSaveOverride(eid, fCode, btnEl){
 //  WALLET LINKS
 // ══════════════════════════════════════════════
 async function loadWalletLinks(){
-  const{data:sts,error:wlErr}=await sb.from('students').select('student_id,full_name,father_name,family_code,wallet_family_code').not('wallet_family_code','is',null);
+  const{data:sts,error:wlErr}=await sb.from('students').select('student_id,full_name,father_name,family_code,wallet_family_code,gender').not('wallet_family_code','is',null);
   if(wlErr){const $b=$('walletLinksBody');if($b)$b.innerHTML='<div class="card" style="padding:16px;color:var(--red);font-size:13px">⚠ wallet_family_code column missing. Run: <code>ALTER TABLE students ADD COLUMN IF NOT EXISTS wallet_family_code text;</code></div>';return}
   const linked=(sts||[]).filter(s=>s.wallet_family_code&&s.wallet_family_code!==s.family_code);
   const groups={};
@@ -3581,7 +3591,7 @@ async function loadWalletLinks(){
       +'<button class="btn btn-ghost btn-sm" style="border-color:var(--yellow);color:var(--yellow)" onclick="unlinkWallet(\''+esc(memberCodes.split(', ')[0])+'\')">Unlink</button>'
       +'</div>'
       +'<div style="font-size:12px;color:var(--muted)">'
-      +members.map(s=>esc(s.full_name)+' ('+esc(s.family_code)+') s/o '+esc(s.father_name||'—')).join('<br>')
+      +members.map(s=>esc(s.full_name)+' ('+esc(s.family_code)+') '+sdo(s.gender)+' '+esc(s.father_name||'—')).join('<br>')
       +'</div></div>';
   }
   if($b)$b.innerHTML=html;
@@ -3596,12 +3606,12 @@ function previewWalletLink(){
     if(!c1&&!c2){pv.innerHTML='';return}
     let html='';
     if(c1){
-      const{data}=await sb.from('students').select('full_name,father_name').eq('family_code',c1);
-      html+='<div style="font-size:12px;margin-bottom:6px"><b style="color:var(--accent)">'+esc(c1)+':</b> '+(data?.length?data.map(s=>esc(s.full_name)+' s/o '+esc(s.father_name||'—')).join(', '):'<span style="color:var(--red)">Not found</span>')+'</div>';
+      const{data}=await sb.from('students').select('full_name,father_name,gender').eq('family_code',c1);
+      html+='<div style="font-size:12px;margin-bottom:6px"><b style="color:var(--accent)">'+esc(c1)+':</b> '+(data?.length?data.map(s=>esc(s.full_name)+' '+sdo(s.gender)+' '+esc(s.father_name||'—')).join(', '):'<span style="color:var(--red)">Not found</span>')+'</div>';
     }
     if(c2){
-      const{data}=await sb.from('students').select('full_name,father_name').eq('family_code',c2);
-      html+='<div style="font-size:12px"><b style="color:var(--accent)">'+esc(c2)+':</b> '+(data?.length?data.map(s=>esc(s.full_name)+' s/o '+esc(s.father_name||'—')).join(', '):'<span style="color:var(--red)">Not found</span>')+'</div>';
+      const{data}=await sb.from('students').select('full_name,father_name,gender').eq('family_code',c2);
+      html+='<div style="font-size:12px"><b style="color:var(--accent)">'+esc(c2)+':</b> '+(data?.length?data.map(s=>esc(s.full_name)+' '+sdo(s.gender)+' '+esc(s.father_name||'—')).join(', '):'<span style="color:var(--red)">Not found</span>')+'</div>';
     }
     pv.innerHTML=html;
   },400);
@@ -4244,10 +4254,10 @@ async function fremSearchStudents(q){
   clearTimeout(_fremDebounce)
   if(!q||q.length<2){$('frem_stu_results').style.display='none';return}
   _fremDebounce=setTimeout(async()=>{
-    const{data}=await sb.from('student_enrollments').select('enrollment_id,roll_no,students!inner(student_id,full_name,father_name,phone),classes(name),class_sections(name)').eq('session_id',SESS?.session_id||'').eq('status','active').eq('relieved',false).or('full_name.ilike.%'+q+'%,father_name.ilike.%'+q+'%',{foreignTable:'students'}).limit(15)
+    const{data}=await sb.from('student_enrollments').select('enrollment_id,roll_no,students!inner(student_id,full_name,father_name,phone,gender),classes(name),class_sections(name)').eq('session_id',SESS?.session_id||'').eq('status','active').eq('relieved',false).or('full_name.ilike.%'+q+'%,father_name.ilike.%'+q+'%',{foreignTable:'students'}).limit(15)
     const el=$('frem_stu_results')
     if(!data?.length){el.innerHTML='<div style="padding:10px;font-size:12px;color:var(--muted)">No students found</div>';el.style.display='block';return}
-    el.innerHTML=data.map(e=>{const s=e.students;return'<div onclick="fremPickStudent(\''+e.enrollment_id+'\',\''+s.student_id+'\',\''+esc(s.full_name)+'\',\''+esc((e.classes?.name||'')+'-'+(e.class_sections?.name||''))+'\')" style="padding:8px 12px;cursor:pointer;border-bottom:1px solid var(--border);font-size:13px;display:flex;justify-content:space-between" onmouseenter="this.style.background=\'var(--surface2)\'" onmouseleave="this.style.background=\'\'"><span><b>'+esc(s.full_name)+'</b> s/o '+esc(s.father_name||'')+'</span><span style="color:var(--muted);font-size:11px">'+esc((e.classes?.name||'')+'-'+(e.class_sections?.name||''))+'</span></div>'}).join('')
+    el.innerHTML=data.map(e=>{const s=e.students;return'<div onclick="fremPickStudent(\''+e.enrollment_id+'\',\''+s.student_id+'\',\''+esc(s.full_name)+'\',\''+esc((e.classes?.name||'')+'-'+(e.class_sections?.name||''))+'\')" style="padding:8px 12px;cursor:pointer;border-bottom:1px solid var(--border);font-size:13px;display:flex;justify-content:space-between" onmouseenter="this.style.background=\'var(--surface2)\'" onmouseleave="this.style.background=\'\'"><span><b>'+esc(s.full_name)+'</b> '+sdo(s.gender)+' '+esc(s.father_name||'')+'</span><span style="color:var(--muted);font-size:11px">'+esc((e.classes?.name||'')+'-'+(e.class_sections?.name||''))+'</span></div>'}).join('')
     el.style.display='block'
   },300)
 }
