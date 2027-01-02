@@ -102,6 +102,19 @@ tbody tr:hover td{background:var(--lav-50)}
 .log-row .txt{font-size:12.5px}
 .log-row .ts{font-size:10.5px;color:var(--ink-faint);font-family:var(--mono);margin-top:2px}
 .map-tag{background:var(--teal-100);color:var(--teal-dark);font-size:11.5px;font-weight:700;padding:6px 12px;border-radius:999px}
+.cal-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:5px;margin-top:10px}
+.cal-dow{font-size:10px;font-weight:700;color:var(--ink-faint);text-align:center;text-transform:uppercase;padding-bottom:6px}
+.cal-day{aspect-ratio:1;border-radius:9px;border:1px solid var(--line);display:flex;align-items:center;justify-content:center;font-size:12px;font-family:var(--mono);font-weight:600;color:var(--ink-soft);position:relative}
+.cal-day.sun{background:var(--lav-100);color:var(--ink-faint)}
+.cal-day.holiday{background:var(--danger-soft);border-color:var(--danger);color:var(--danger);font-weight:800}
+.cal-day.holiday-cls{background:#FFF3E0;border-color:#E65100;color:#E65100;font-weight:800}
+.cal-day.holiday-ao{background:#FFF8E1;border-color:#F9A825;color:#F57F17;font-weight:800}
+.cal-day.empty{border:none;pointer-events:none}
+.msheet{width:100%;border-collapse:separate;border-spacing:0;font-size:12px}
+.msheet th,.msheet td{padding:6px 8px;border-bottom:1px solid var(--line)}
+.msheet thead th{background:var(--lav-50);font-weight:700;text-transform:uppercase;font-size:10px;letter-spacing:.03em;position:sticky;top:0;z-index:1}
+.msheet .rollfix{position:sticky;left:0;background:#fff;z-index:1}
+.map-tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
 #toast{position:fixed;bottom:24px;right:24px;z-index:9999;display:flex;flex-direction:column;gap:8px;max-width:360px}
 .toast-item{padding:12px 18px;border-radius:12px;font-size:13px;font-weight:600;box-shadow:0 8px 24px rgba(0,0,0,.18);animation:slidein .2s ease}
 .toast-success{background:var(--success);color:#fff}.toast-error{background:var(--danger);color:#fff}.toast-info{background:var(--teal);color:#fff}
@@ -232,18 +245,27 @@ tbody tr:hover td{background:var(--lav-50)}
       <div class="page-head"><div><h2>Attendance Report</h2><p>Monthly attendance report for your wing classes</p></div></div>
       <div class="card" style="margin-bottom:18px"><div class="form-row" style="margin-bottom:0">
         <div class="fg" style="max-width:200px"><label>Month</label><select id="ar_month" onchange="loadAttReport()"></select></div>
-        <div class="fg" style="max-width:200px"><label>Class</label><select id="ar_class" onchange="loadAttReport()"><option value="">All classes (summary)</option></select></div>
+        <div class="fg" style="max-width:200px"><label>Class</label><select id="ar_class" onchange="arClassChanged()"><option value="">All classes (summary)</option></select></div>
+        <div class="fg" style="max-width:200px" id="ar_sec_fg"><label>Section</label><select id="ar_section" onchange="loadAttReport()"><option value="">All sections</option></select></div>
       </div></div>
       <div id="attReportWrap"><div class="empty">Select a month to view attendance report.</div></div>
     </div>
 
     <!-- MARKS MONITOR -->
     <div class="page" id="page-marks">
-      <div class="page-head"><div><h2>Marks Monitor</h2><p>Which subject teachers haven't submitted marks — remind them</p></div></div>
-      <div class="card" style="margin-bottom:18px"><div class="form-row" style="margin-bottom:0">
-        <div class="fg"><label>Assessment</label><select id="mk_assess" onchange="loadMarksMonitor()"><option value="">Select assessment</option></select></div>
-      </div></div>
-      <div id="marksMonWrap"><div class="empty">Pick an assessment to see submission status.</div></div>
+      <div class="page-head"><div><h2>Marks Monitor</h2><p>Submission status and marks overview</p></div></div>
+      <div class="card" style="margin-bottom:18px">
+        <div class="tab-row" style="margin-bottom:14px">
+          <button class="tab-btn active" id="mkTabStatus" onclick="switchMkTab('status')">Submission Status</button>
+          <button class="tab-btn" id="mkTabOverview" onclick="switchMkTab('overview')">Marks Overview</button>
+        </div>
+        <div class="form-row" style="margin-bottom:0">
+          <div class="fg" style="max-width:200px" id="mkClassFg"><label>Class</label><select id="mk_class" onchange="mkClassChanged()"><option value="">Select class</option></select></div>
+          <div class="fg" style="max-width:160px;display:none" id="mkSecFg"><label>Section</label><select id="mk_section" onchange="mkLoadAssessments()"><option value="">All sections</option></select></div>
+          <div class="fg" style="max-width:280px"><label>Assessment</label><select id="mk_assess" onchange="loadMarksView()"><option value="">Select assessment</option></select></div>
+        </div>
+      </div>
+      <div id="marksMonWrap"><div class="empty">Pick a class and assessment.</div></div>
     </div>
 
     <!-- TIMETABLE VIEWER -->
@@ -320,7 +342,16 @@ tbody tr:hover td{background:var(--lav-50)}
     <!-- HOLIDAY CALENDAR -->
     <div class="page" id="page-holidays">
       <div class="page-head"><div><h2>Holiday Calendar</h2><p>School holidays for the current session</p></div></div>
-      <div id="holCalWrap"><div class="empty">Loading…</div></div>
+      <div class="card" style="margin-bottom:16px">
+        <div class="form-row" style="margin-bottom:0;align-items:center">
+          <div class="fg" style="max-width:200px"><label>Month</label><select id="holMonth" onchange="renderHolCalendar()"></select></div>
+          <div style="font-size:12px;color:var(--ink-faint);font-weight:600" id="holWorkingDays"></div>
+        </div>
+      </div>
+      <div class="grid-2">
+        <div><div id="holCalGrid"></div></div>
+        <div id="holListWrap"></div>
+      </div>
     </div>
 
     <!-- SYLLABUS -->
@@ -528,16 +559,16 @@ async function loadDashboard(){
 
 async function loadDashActivity(){
   const el=$('dashActivity');if(!el)return
-  const{data:logs}=await sb.from('activity_log').select('*').order('created_at',{ascending:false}).limit(50)
-  if(!logs?.length){emp(el,'No recent activity.');return}
-  const teacherIds=[...new Set(logs.filter(l=>l.user_type==='teacher').map(l=>l.user_id))]
+  const{data:logs}=await sb.from('activity_log').select('*').neq('user_type','admin').order('created_at',{ascending:false}).limit(50)
+  if(!logs?.length){emp(el,'No recent teacher activity.');return}
+  const teacherIds=[...new Set(logs.map(l=>l.user_id).filter(Boolean))]
   const tNames={}
   if(teacherIds.length){
     const{data:t}=await sb.from('teachers').select('teacher_id,full_name').in('teacher_id',teacherIds)
     ;(t||[]).forEach(x=>tNames[x.teacher_id]=x.full_name)
   }
   el.innerHTML=logs.map(l=>{
-    const who=l.user_type==='admin'?'Admin':(tNames[l.user_id]||l.user_type||'System')
+    const who=tNames[l.user_id]||'Teacher'
     const iconMap={attendance:'var(--success)',marks:'var(--indigo)',fee:'var(--warn)',profile:'var(--teal)',system:'var(--ink-faint)'}
     const color=iconMap[l.action_type]||'var(--ink-faint)'
     return '<div class="log-row"><div class="log-dot" style="background:'+color+'"></div><div style="flex:1"><div class="txt"><b>'+esc(who)+'</b> · '+esc(l.message||l.action_type||'')+'</div><div class="ts">'+rel(l.created_at)+'</div></div></div>'
@@ -708,8 +739,17 @@ function buildAttReportMonthDropdown(){
   sel.innerHTML=opts
 }
 
+function arClassChanged(){
+  const cid=$('ar_class')?.value
+  const secSel=$('ar_section')
+  if(!cid){secSel.innerHTML='<option value="">All sections</option>';loadAttReport();return}
+  const secs=MY_SECTIONS.filter(s=>(SECTION_INFO[s.section_id]||{}).class_id===cid)
+  secSel.innerHTML='<option value="">All sections</option>'+secs.map(s=>'<option value="'+s.section_id+'">'+esc((SECTION_INFO[s.section_id]||{}).name||'?')+'</option>').join('')
+  loadAttReport()
+}
+
 async function loadAttReport(){
-  const sel=$('ar_month'),el=$('attReportWrap'),classFilter=$('ar_class')?.value
+  const sel=$('ar_month'),el=$('attReportWrap'),classFilter=$('ar_class')?.value,secFilter=$('ar_section')?.value
   if(!sel?.value){emp(el,'Select a month to view attendance report.');return}
   ldg(el)
   const[year,month]=sel.value.split('-').map(Number)
@@ -718,7 +758,7 @@ async function loadAttReport(){
   const toDate=year+'-'+String(month).padStart(2,'0')+'-'+String(lastDay).padStart(2,'0')
 
   if(classFilter){
-    await loadAttCalendarView(el,fromDate,toDate,year,month,lastDay,classFilter)
+    await loadAttCalendarView(el,fromDate,toDate,year,month,lastDay,classFilter,secFilter)
     return
   }
 
@@ -770,8 +810,9 @@ async function loadAttReport(){
   el.innerHTML='<div class="card"><div class="table-wrap"><table><thead><tr><th>Class</th><th>Students</th><th>Working Days</th><th>Present</th><th>Absent</th><th>Attendance %</th></tr></thead><tbody>'+rows+'</tbody></table></div></div>'
 }
 
-async function loadAttCalendarView(el,fromDate,toDate,year,month,lastDay,classId){
-  const secs=MY_SECTIONS.filter(s=>(SECTION_INFO[s.section_id]||{}).class_id===classId)
+async function loadAttCalendarView(el,fromDate,toDate,year,month,lastDay,classId,secFilter){
+  let secs=MY_SECTIONS.filter(s=>(SECTION_INFO[s.section_id]||{}).class_id===classId)
+  if(secFilter)secs=secs.filter(s=>s.section_id===secFilter)
   if(!secs.length){emp(el,'No sections found for this class.');return}
   const secIds=secs.map(s=>s.section_id)
   const enr=await activeEnrollments(null)
@@ -856,25 +897,49 @@ async function cycleAttStatus(td,enrollmentId,date){
 }
 
 // ═══ MARKS MONITOR ═══
-async function loadMarksDropdown(){
-  const sel=$('mk_assess');if(!sel)return
-  if(!MY_CLASS_IDS.length){sel.innerHTML='<option value="">No classes assigned</option>';return}
-  const{data:ac}=await sb.from('assessment_classes').select('assessment_id').in('class_id',MY_CLASS_IDS)
+let _mkTab='status',_mkAssessById={}
+function switchMkTab(tab){
+  _mkTab=tab
+  $('mkTabStatus').className='tab-btn'+(tab==='status'?' active':'')
+  $('mkTabOverview').className='tab-btn'+(tab==='overview'?' active':'')
+  $('mkSecFg').style.display=tab==='overview'?'':'none'
+  loadMarksView()
+}
+function loadMarksDropdown(){
+  const sel=$('mk_class');if(!sel)return
+  sel.innerHTML='<option value="">Select class</option>'+MY_CLASSES.map(x=>'<option value="'+x.class_id+'">'+esc(x.name)+'</option>').join('')
+  $('mk_assess').innerHTML='<option value="">Select class first</option>'
+  emp($('marksMonWrap'),'Pick a class and assessment.')
+}
+async function mkClassChanged(){
+  const cid=$('mk_class')?.value
+  $('mk_section').innerHTML='<option value="">All sections</option>'
+  $('mk_assess').innerHTML='<option value="">Select assessment</option>'
+  if(!cid)return
+  const secs=MY_SECTIONS.filter(s=>(SECTION_INFO[s.section_id]||{}).class_id===cid)
+  $('mk_section').innerHTML='<option value="">All sections</option>'+secs.map(s=>'<option value="'+s.section_id+'">'+esc((SECTION_INFO[s.section_id]||{}).name||'?')+'</option>').join('')
+  await mkLoadAssessments()
+}
+async function mkLoadAssessments(){
+  const cid=$('mk_class')?.value;if(!cid)return
+  const{data:ac}=await sb.from('assessment_classes').select('assessment_id').eq('class_id',cid)
   const ids=[...new Set((ac||[]).map(r=>r.assessment_id))]
-  if(!ids.length){sel.innerHTML='<option value="">No assessments for your wing</option>';return}
-  const{data:asmt}=await sb.from('assessments').select('assessment_id,name,commencement_date,created_by_teacher_id,fee_owed_map').in('assessment_id',ids).eq('session_id',SESS?.session_id||'').order('commencement_date',{ascending:false})
+  if(!ids.length){$('mk_assess').innerHTML='<option value="">No assessments for this class</option>';return}
+  const{data:asmt}=await sb.from('assessments').select('assessment_id,name,commencement_date,max_marks,pass_marks,created_by_teacher_id').in('assessment_id',ids).eq('session_id',SESS?.session_id||'').order('commencement_date',{ascending:false})
   const list=(asmt||[]).filter(a=>!a.created_by_teacher_id)
-  if(!list.length){sel.innerHTML='<option value="">No assessments found</option>';return}
-  sel.innerHTML='<option value="">Select assessment</option>'+list.map(a=>'<option value="'+a.assessment_id+'">'+esc(a.name)+(a.commencement_date?' — '+fmtDate(a.commencement_date):'')+'</option>').join('')
+  _mkAssessById={};list.forEach(a=>_mkAssessById[a.assessment_id]=a)
+  $('mk_assess').innerHTML=list.length?'<option value="">Select assessment</option>'+list.map(a=>'<option value="'+a.assessment_id+'">'+esc(a.name)+(a.commencement_date?' — '+fmtDate(a.commencement_date):'')+'</option>').join(''):'<option value="">No assessments found</option>'
+}
+function loadMarksView(){
+  if(_mkTab==='status')loadMarksMonitor()
+  else loadMarksOverview()
 }
 
 async function loadMarksMonitor(){
-  const assessId=$('mk_assess')?.value,el=$('marksMonWrap')
+  const assessId=$('mk_assess')?.value,el=$('marksMonWrap'),classId=$('mk_class')?.value
   if(!assessId){emp(el,'Pick an assessment.');return}
   ldg(el)
-  const{data:ac}=await sb.from('assessment_classes').select('class_id').eq('assessment_id',assessId)
-  const clsIds=[...new Set((ac||[]).map(r=>r.class_id))].filter(id=>MY_CLASS_IDS.includes(id))
-  if(!clsIds.length){emp(el,'This assessment has no classes in your wing.');return}
+  const clsIds=classId?[classId]:MY_CLASS_IDS
   const{data:maps}=await sb.from('teacher_subject_class_map').select('subject_id,teacher_id,class_id,section_id,subjects(name),teachers(full_name)').in('class_id',clsIds).eq('session_id',SESS?.session_id||'')
   const{data:mk}=await sb.from('marks').select('subject_id,enrollment_id').eq('assessment_id',assessId)
   const submittedSub=new Set((mk||[]).map(m=>m.subject_id))
@@ -894,6 +959,61 @@ async function loadMarksMonitor(){
     html+='</tbody></table></div></div>'
   })
   el.innerHTML=html||'<div class="empty">No subject mappings found.</div>'
+}
+
+async function loadMarksOverview(){
+  const classId=$('mk_class')?.value,secId=$('mk_section')?.value,assessId=$('mk_assess')?.value,el=$('marksMonWrap')
+  if(!classId){emp(el,'Select a class.');return}
+  if(!assessId){emp(el,'Select an assessment.');return}
+  ldg(el)
+  const assess=_mkAssessById[assessId]||{}
+  let sq=sb.from('student_enrollments').select('enrollment_id,roll_no,students(full_name,father_name)').eq('session_id',SESS?.session_id||'').eq('class_id',classId).eq('status','active').eq('relieved',false)
+  if(secId)sq=sq.eq('section_id',secId)
+  const{data:studs}=await sq.order('roll_no')
+  if(!studs?.length){emp(el,'No students in this class.');return}
+  const eids=studs.map(s=>s.enrollment_id)
+  let mq=sb.from('teacher_subject_class_map').select('subject_id,subjects(name,subject_id)').eq('class_id',classId).eq('session_id',SESS?.session_id||'')
+  if(secId)mq=mq.eq('section_id',secId)
+  const{data:subMaps}=await mq
+  const _incSet=await _getIncSubjects(assessId,classId)
+  const uniqueSubs=[...new Map((subMaps||[]).map(m=>[m.subject_id,m])).values()].filter(m=>!_incSet||_incSet.has(m.subject_id))
+  if(!uniqueSubs.length){emp(el,'No subjects mapped for this class.');return}
+  const _defMax=assess.max_marks||100,_defPass=assess.pass_marks||Math.round(_defMax*0.33)
+  const{data:_ovs}=await sb.from('assessment_mark_overrides').select('subject_id,max_marks,pass_marks').eq('assessment_id',assessId).eq('class_id',classId)
+  const _ovMap={};(_ovs||[]).forEach(o=>{_ovMap[o.subject_id]={max:o.max_marks,pass:o.pass_marks}})
+  const subMax=sid=>{const o=_ovMap[sid]||_ovMap[null];return(o&&o.max!=null)?o.max:_defMax}
+  const subPass=sid=>{const o=_ovMap[sid]||_ovMap[null];if(o&&o.pass!=null)return o.pass;if(o&&o.max!=null)return Math.round(o.max*0.33);return _defPass}
+  const{data:marks}=await sb.from('marks').select('*').in('enrollment_id',eids).eq('assessment_id',assessId)
+  const marksMap={};(marks||[]).forEach(m=>{if(!marksMap[m.enrollment_id])marksMap[m.enrollment_id]={};marksMap[m.enrollment_id][m.subject_id]=m})
+  const fullMax=uniqueSubs.reduce((t,m)=>t+subMax(m.subject_id),0)
+  let html='<div class="card" style="overflow-x:auto"><h3>'+esc(assess.name||'Assessment')+' — Marks Sheet</h3><table class="msheet" style="min-width:800px"><thead><tr><th class="rollfix" style="min-width:50px">Roll</th><th style="min-width:140px">Name</th><th style="min-width:130px">Father</th>'
+  uniqueSubs.forEach(m=>{html+='<th style="text-align:center;white-space:nowrap">'+esc(m.subjects?.name||'?')+'<br><span style="font-size:9px;font-weight:400;color:var(--ink-faint)">Max: '+subMax(m.subject_id)+'</span></th>'})
+  html+='<th style="text-align:center">Total</th><th style="text-align:center">%</th></tr></thead><tbody>'
+  studs.forEach(s=>{
+    const sMarks=marksMap[s.enrollment_id]||{}
+    let total=0,hasAbsent=false,hasFail=false
+    html+='<tr><td class="rollfix" style="font-weight:700;font-family:var(--mono)">'+esc(s.roll_no||'—')+'</td><td style="font-weight:600;white-space:nowrap">'+esc(s.students?.full_name||'?')+'</td><td style="white-space:nowrap;color:var(--ink-soft)">'+esc(s.students?.father_name||'—')+'</td>'
+    uniqueSubs.forEach(m=>{
+      const mk=sMarks[m.subject_id]
+      if(mk?.is_absent){html+='<td style="text-align:center;background:var(--warn-soft);font-weight:700;color:var(--warn)">A</td>';hasAbsent=true;return}
+      if(mk?.marks_obtained==null){html+='<td style="text-align:center;color:var(--ink-faint)">—</td>';return}
+      const v=parseFloat(mk.marks_obtained);total+=v
+      const fail=v<subPass(m.subject_id);if(fail)hasFail=true
+      html+='<td style="text-align:center;font-weight:700;'+(fail?'color:var(--danger);background:#FCE7EA':'')+'">'+mk.marks_obtained+'</td>'
+    })
+    const showTotals=!hasAbsent
+    const pct=(showTotals&&fullMax>0)?Math.round(total/fullMax*100):null
+    html+='<td style="text-align:center;font-weight:700">'+(showTotals?total:'—')+'</td><td style="text-align:center;font-weight:700;color:var(--indigo)">'+(pct!=null?pct+'%':'—')+'</td></tr>'
+  })
+  el.innerHTML=html+'</tbody></table></div>'
+}
+
+async function _getIncSubjects(assessId,classId){
+  try{
+    const{data}=await sb.from('assessment_classes').select('included_subjects').eq('assessment_id',assessId).eq('class_id',classId).maybeSingle()
+    if(data?.included_subjects?.length)return new Set(data.included_subjects)
+  }catch(e){}
+  return null
 }
 
 async function remindMarks(teacherId,subjectName,className){
@@ -1078,30 +1198,55 @@ function renderTTGrid(el,ws,showTeacher){
 }
 
 // ═══ HOLIDAY CALENDAR ═══
-async function loadHolidayCalendar(){
-  const el=$('holCalWrap');if(!el)return;ldg(el)
-  const{data:hols}=await sb.from('holidays').select('*').eq('session_id',SESS?.session_id||'').order('date')
-  if(!hols?.length){emp(el,'No holidays found for this session.');return}
-  const months={};hols.forEach(h=>{const d=new Date(h.date);const mk=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');(months[mk]=months[mk]||[]).push(h)})
-  const mNames=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']
-  let html=''
-  for(const[mk,list] of Object.entries(months).sort()){
-    const[y,m]=mk.split('-');const mName=mNames[parseInt(m)-1]+' '+y
-    html+='<div class="card" style="margin-bottom:14px"><h3 style="margin-bottom:10px">'+esc(mName)+' <span style="font-weight:400;font-size:13px;color:var(--ink-faint)">('+list.length+' holidays)</span></h3>'
-    html+='<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px">'
-    list.forEach(h=>{
-      const dt=new Date(h.date);const dayName=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][dt.getDay()]
-      const dayNum=dt.getDate()
-      const typeColor=h.holiday_type==='gazetted'?'var(--danger)':h.holiday_type==='restricted'?'var(--warn)':'var(--indigo)'
-      const appLabel=h.applies_to==='all'?'All classes':h.class_ids?.length?'Selected classes':'All classes'
-      html+='<div style="display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:10px;background:var(--bg)">'
-      html+='<div style="min-width:42px;height:42px;border-radius:10px;background:'+typeColor+';color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1"><div style="font-size:10px;opacity:.8">'+dayName+'</div><div style="font-size:18px;font-weight:800">'+dayNum+'</div></div>'
-      html+='<div style="flex:1;min-width:0"><div style="font-weight:600;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(h.label||'Holiday')+'</div>'
-      html+='<div style="font-size:11px;color:var(--ink-faint)">'+esc(h.holiday_type||'general')+' · '+esc(appLabel)+'</div></div></div>'
-    })
-    html+='</div></div>'
+function loadHolidayCalendar(){
+  const sel=$('holMonth');if(!sel||sel.options.length>1)return renderHolCalendar()
+  const start=new Date(SESS?.start_date||'2026-04-01'),end=new Date(SESS?.end_date||'2027-03-31')
+  const cur=new Date(start.getFullYear(),start.getMonth(),1),now=new Date()
+  const thisVal=now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0')
+  while(cur<=end){
+    const val=cur.getFullYear()+'-'+String(cur.getMonth()+1).padStart(2,'0')
+    const opt=document.createElement('option');opt.value=val
+    opt.textContent=cur.toLocaleDateString('en-IN',{month:'long',year:'numeric'})
+    if(val===thisVal)opt.selected=true
+    sel.appendChild(opt);cur.setMonth(cur.getMonth()+1)
   }
-  el.innerHTML=html
+  renderHolCalendar()
+}
+async function renderHolCalendar(){
+  const[y,m]=($('holMonth')?.value||'2027-01').split('-').map(Number)
+  const s1=y+'-'+String(m).padStart(2,'0')+'-01',days=new Date(y,m,0).getDate()
+  const s2=y+'-'+String(m).padStart(2,'0')+'-'+days
+  const{data}=await sb.from('holidays').select('*').eq('session_id',SESS?.session_id||'').gte('date',s1).lte('date',s2)
+  const hdates=new Set((data||[]).map(h=>h.date))
+  const hAllDates=new Set((data||[]).filter(h=>!h.class_ids).map(h=>h.date))
+  const hClsDates=new Set((data||[]).filter(h=>h.class_ids&&h.class_ids.length).map(h=>h.date))
+  const hAttOnly=new Set((data||[]).filter(h=>(h.holiday_type||'full')==='attendance_only').map(h=>h.date))
+  const first=(new Date(y,m-1,1).getDay()||7)-1
+  let html='<div class="cal-grid">';['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].forEach(d=>{html+='<div class="cal-dow">'+d+'</div>'})
+  for(let i=0;i<first;i++)html+='<div class="cal-day empty"></div>'
+  for(let d=1;d<=days;d++){
+    const ds=y+'-'+String(m).padStart(2,'0')+'-'+String(d).padStart(2,'0')
+    const dow=new Date(y,m-1,d).getDay(),isSun=dow===0,isH=hdates.has(ds)
+    const isClsOnly=!hAllDates.has(ds)&&hClsDates.has(ds),isAO=hAttOnly.has(ds)
+    html+='<div class="cal-day '+(isSun?'sun':'')+' '+(isH?(isAO?'holiday-ao':(isClsOnly?'holiday-cls':'holiday')):'')+'">'+
+      (isClsOnly?'<span style="font-size:7px;position:absolute;top:1px;right:3px">C</span>':'')+
+      (isAO?'<span style="font-size:7px;position:absolute;top:1px;right:3px">A</span>':'')+d+'</div>'
+  }
+  html+='</div>';$('holCalGrid').innerHTML=html
+  let wd=0
+  for(let d=1;d<=days;d++){const ds=y+'-'+String(m).padStart(2,'0')+'-'+String(d).padStart(2,'0');const dow=new Date(y,m-1,d).getDay();if(dow!==0&&!hAllDates.has(ds))wd++}
+  const wdEl=$('holWorkingDays');if(wdEl)wdEl.textContent=wd+' working day'+(wd!==1?'s':'')+' this month'
+  const named={},singles=[];(data||[]).forEach(h=>{if(h.label)(named[h.label]=named[h.label]||[]).push(h);else singles.push(h)})
+  let listHtml=''
+  Object.keys(named).sort().forEach(lb=>{
+    const arr=named[lb],attOnly=arr.every(h=>(h.holiday_type||'full')==='attendance_only')
+    listHtml+='<span class="map-tag" style="background:var(--danger-soft);color:var(--danger)"><b>'+esc(lb)+'</b> — '+arr.length+' day'+(arr.length!==1?'s':'')+(attOnly?' · attendance only':'')+'</span>'
+  })
+  singles.sort((a,b)=>a.date.localeCompare(b.date)).forEach(h=>{
+    const ao=(h.holiday_type||'full')==='attendance_only'
+    listHtml+='<span class="map-tag" style="background:var(--danger-soft);color:var(--danger)">'+fmtDate(h.date)+(ao?' · attendance only':'')+'</span>'
+  })
+  $('holListWrap').innerHTML=listHtml?'<div class="map-tags">'+listHtml+'</div>':'<div class="empty">No holidays this month.</div>'
 }
 
 // ═══ SYLLABUS (VIEW ONLY) ═══
@@ -1119,6 +1264,8 @@ async function loadSylSubjects(){
   sel.innerHTML='<option value="">Select subject</option>'+subs.map(([id,n])=>'<option value="'+id+'">'+esc(n)+'</option>').join('')
   emp($('sylWrap'),'Select a subject to view syllabus.')
 }
+const SYL_MONTHS=['april','may','june','july','august','september','october','november','december','january','february','march']
+function sylMonthLabel(m){return m?m.charAt(0).toUpperCase()+m.slice(1):'—'}
 async function loadSylPlan(){
   const cid=$('syl_class').value,sid=$('syl_subject').value,el=$('sylWrap')
   if(!cid||!sid){emp(el,'Select class and subject.');return}
@@ -1129,23 +1276,36 @@ async function loadSylPlan(){
   if(!parts?.length){emp(el,'Syllabus plan exists but has no parts yet.');return}
   const pids=parts.map(p=>p.id||p.part_id)
   const{data:items}=await sb.from('syllabus_items').select('*').in('part_id',pids).order('sort_order')
-  const itemsByPart={};(items||[]).forEach(i=>{(itemsByPart[i.part_id]=itemsByPart[i.part_id]||[]).push(i)})
-  let html=''
-  parts.forEach(p=>{
-    const pItems=itemsByPart[p.id||p.part_id]||[]
-    const done=pItems.filter(i=>i.is_completed).length
-    const pct=pItems.length?Math.round(done/pItems.length*100):0
-    html+='<div class="card" style="margin-bottom:12px"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px"><h3 style="margin:0">'+esc(p.name)+'</h3><span style="font-size:12px;color:var(--ink-faint)">'+done+'/'+pItems.length+' ('+pct+'%)</span></div>'
-    html+='<div style="height:6px;border-radius:3px;background:var(--border);margin-bottom:10px"><div style="height:100%;border-radius:3px;background:var(--success);width:'+pct+'%"></div></div>'
-    if(pItems.length){
-      pItems.forEach(i=>{
-        html+='<div style="display:flex;gap:8px;padding:6px 0;border-bottom:1px solid var(--border-light);align-items:center">'
-        html+='<div style="width:18px;height:18px;border-radius:50%;border:2px solid '+(i.is_completed?'var(--success)':'var(--border)')+';display:flex;align-items:center;justify-content:center;flex-shrink:0">'+(i.is_completed?'<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="var(--success)" stroke-width="3"><path d="M20 6L9 17l-5-5"/></svg>':'')+'</div>'
-        html+='<span style="font-size:13px;'+(i.is_completed?'color:var(--ink-faint);text-decoration:line-through':'')+'">'+esc(i.name||i.title||'Item')+'</span></div>'
-      })
-    }else html+='<div style="color:var(--ink-faint);font-size:13px">No items in this part.</div>'
-    html+='</div>'
+  const partNameMap={};parts.forEach(p=>{partNameMap[p.id||p.part_id]=p.name})
+  const allItems=(items||[]).map(i=>({...i,partName:partNameMap[i.part_id]||''}))
+  const totalDone=allItems.filter(i=>i.is_completed).length
+  const totalPct=allItems.length?Math.round(totalDone/allItems.length*100):0
+  let html='<div class="card" style="margin-bottom:14px"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><h3 style="margin:0">Overall Progress</h3><span style="font-size:13px;font-weight:700;color:var(--indigo)">'+totalDone+'/'+allItems.length+' ('+totalPct+'%)</span></div>'
+  html+='<div style="height:8px;border-radius:4px;background:var(--border)"><div style="height:100%;border-radius:4px;background:var(--success);width:'+totalPct+'%"></div></div></div>'
+  html+='<div class="card"><div class="table-wrap"><table class="msheet"><thead><tr><th style="min-width:50px">Part</th><th style="min-width:180px">Title</th><th style="min-width:70px">Type</th><th style="min-width:90px">Month</th><th style="min-width:70px;text-align:center">Status</th></tr></thead><tbody>'
+  SYL_MONTHS.forEach(month=>{
+    const monthItems=allItems.filter(i=>(i.month||'').toLowerCase()===month)
+    if(!monthItems.length)return
+    html+='<tr style="background:var(--bg)"><td colspan="5" style="font-weight:800;padding:10px 14px;font-size:13px;color:var(--indigo)">'+sylMonthLabel(month)+'</td></tr>'
+    monthItems.forEach(i=>{
+      const typeMap={chapter:'Ch',revision:'Rev',topic:'Topic',test:'Test'}
+      html+='<tr><td style="color:var(--ink-soft);font-size:12px">'+esc(i.partName)+'</td><td style="font-weight:600">'+esc(i.title||i.name||'—')+'</td>'
+      html+='<td><span class="pill pill-neutral">'+esc(typeMap[i.type]||i.type||'—')+'</span></td>'
+      html+='<td style="font-size:12px">'+sylMonthLabel(i.month)+'</td>'
+      html+='<td style="text-align:center">'+(i.is_completed?'<span class="pill pill-success">Done</span>':'<span class="pill pill-warn">Pending</span>')+'</td></tr>'
+    })
   })
+  const noMonth=allItems.filter(i=>!i.month||!SYL_MONTHS.includes(i.month.toLowerCase()))
+  if(noMonth.length){
+    html+='<tr style="background:var(--bg)"><td colspan="5" style="font-weight:800;padding:10px 14px;font-size:13px;color:var(--ink-faint)">Unassigned</td></tr>'
+    noMonth.forEach(i=>{
+      const typeMap={chapter:'Ch',revision:'Rev',topic:'Topic',test:'Test'}
+      html+='<tr><td style="color:var(--ink-soft);font-size:12px">'+esc(i.partName)+'</td><td style="font-weight:600">'+esc(i.title||i.name||'—')+'</td>'
+      html+='<td><span class="pill pill-neutral">'+esc(typeMap[i.type]||i.type||'—')+'</span></td><td style="font-size:12px">—</td>'
+      html+='<td style="text-align:center">'+(i.is_completed?'<span class="pill pill-success">Done</span>':'<span class="pill pill-warn">Pending</span>')+'</td></tr>'
+    })
+  }
+  html+='</tbody></table></div></div>'
   el.innerHTML=html
 }
 
