@@ -981,6 +981,7 @@ const TITLES={dashboard:'Dashboard',messages:'Messages',marks:'Marks & Assessmen
 // ═══════════ UTILS ═══════════
 const $=id=>document.getElementById(id)
 function esc(s){return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')}
+const sdo=g=>(g||'').toLowerCase()==='female'?'d/o':'s/o'
 function fmtD(s){if(!s)return '—';try{const d=s.includes('T')||s.includes('Z')?new Date(s):new Date(s+'T12:00:00');if(isNaN(d))return '—';return d.toLocaleDateString('en-IN',{day:'2-digit',month:'short',year:'numeric'})}catch{return '—'}}
 function rel(s){if(!s)return '—';try{const d=new Date(s);if(isNaN(d.getTime()))return '—';const diff=Date.now()-d.getTime();if(diff<60000)return 'just now';if(diff<3600000)return Math.floor(diff/60000)+'m ago';if(diff<86400000)return Math.floor(diff/3600000)+'h ago';if(diff<604800000)return Math.floor(diff/86400000)+'d ago';return fmtD(s)}catch{return '—'}}
 function today(){const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
@@ -2739,11 +2740,22 @@ async function confirmDocUpload(){
       toast('Upload failed: '+upErr.message,'error');return
     }
     const{data:{publicUrl}}=R2.getPublicUrl(path)
+    const now=new Date().toISOString()
     const{error}=await sb.from('student_documents').insert({
       student_id:sid,file_url:publicUrl,file_type:docType,
       uploaded_by_type:'teacher',uploaded_by_id:TEACHER.teacher_id,
-      uploaded_at:new Date().toISOString()
+      uploaded_at:now
     })
+    if(docType==='Family ID'){
+      const{data:stu}=await sb.from('students').select('family_code').eq('student_id',sid).maybeSingle()
+      if(stu?.family_code){
+        const{data:siblings}=await sb.from('students').select('student_id').eq('family_code',stu.family_code).neq('student_id',sid)
+        if(siblings?.length){
+          await sb.from('student_documents').insert(siblings.map(s=>({student_id:s.student_id,file_url:publicUrl,file_type:'Family ID',uploaded_by_type:'teacher',uploaded_by_id:TEACHER.teacher_id,uploaded_at:now})))
+          toast('Family ID shared with '+siblings.length+' sibling'+(siblings.length>1?'s':''),'success')
+        }
+      }
+    }
     _mtDocPicked=null
     if(sp)sp.style.display='none'
     closeDocUploadModal()
@@ -5150,7 +5162,7 @@ async function loadMtObservations(){
   if(!MY_CLASS||!SESS){emp(el,'No class assigned.');return}
   const tid=MY_CLASS.teacher_id||window.TEACHER_ID
   const[stuRes,obsRes,dlRes]=await Promise.all([
-    sb.from('student_enrollments').select('enrollment_id,roll_no,students(full_name,father_name,student_id,photo_url)').eq('class_id',MY_CLASS.class_id).eq('section_id',MY_CLASS.section_id).eq('session_id',SESS.session_id).eq('status','active').eq('relieved',false).order('roll_no'),
+    sb.from('student_enrollments').select('enrollment_id,roll_no,students(full_name,father_name,student_id,photo_url,gender)').eq('class_id',MY_CLASS.class_id).eq('section_id',MY_CLASS.section_id).eq('session_id',SESS.session_id).eq('status','active').eq('relieved',false).order('roll_no'),
     sb.from('student_observations').select('*').eq('teacher_id',tid).eq('session_id',SESS.session_id).eq('class_id',MY_CLASS.class_id).eq('section_id',MY_CLASS.section_id),
     sb.from('observation_deadlines').select('*').eq('session_id',SESS.session_id).eq('is_active',true).order('created_at',{ascending:false}).limit(1)
   ])
@@ -5204,7 +5216,7 @@ function mtObsRenderPage(){
   }
   h+='<div style="flex:1">'
   h+='<div style="font-size:20px;font-weight:900;color:#fff">'+esc(s.students?.full_name||'?')+'</div>'
-  h+='<div style="font-size:13px;color:rgba(255,255,255,.75);margin-top:3px">Roll No. '+esc(String(s.roll_no||'—'))+' &middot; s/o '+esc(s.students?.father_name||'—')+'</div>'
+  h+='<div style="font-size:13px;color:rgba(255,255,255,.75);margin-top:3px">Roll No. '+esc(String(s.roll_no||'—'))+' &middot; '+sdo(s.students?.gender)+' '+esc(s.students?.father_name||'—')+'</div>'
   h+='<div style="margin-top:6px"><span style="font-size:10px;font-weight:700;padding:2px 10px;border-radius:99px;background:'+(saved?'rgba(34,197,94,.2)':'rgba(255,255,255,.2)')+';color:'+(saved?'#86EFAC':'rgba(255,255,255,.7)')+'">'+( saved?'Saved':'Pending')+'</span></div>'
   h+='</div></div>'
   h+='<div style="padding:20px 24px">'
@@ -5368,7 +5380,7 @@ async function openMtObsFile(studentId){
   try{
   const cn=MY_CLASS.classes?.name||'?',sn=MY_CLASS.class_sections?.name||''
   const[stuRes,obsRes,mapRes]=await Promise.all([
-    sb.from('students').select('student_id,full_name,father_name,photo_url').eq('student_id',studentId).single(),
+    sb.from('students').select('student_id,full_name,father_name,photo_url,gender').eq('student_id',studentId).single(),
     sb.from('student_observations').select('*').eq('session_id',SESS.session_id).eq('student_id',studentId),
     sb.from('teacher_subject_class_map').select('teacher_id,subject_id,subjects(name),teachers(full_name)').eq('session_id',SESS.session_id).eq('class_id',MY_CLASS.class_id).eq('section_id',MY_CLASS.section_id)
   ])
@@ -5391,7 +5403,7 @@ async function openMtObsFile(studentId){
     h+='<div style="width:50px;height:50px;border-radius:12px;background:rgba(255,255,255,.2);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:900;font-size:18px;border:2px solid rgba(255,255,255,.3)">'+initials+'</div>'
   }
   h+='<div><div style="font-size:18px;font-weight:900;color:#fff">'+esc(stu?.full_name||'?')+'</div>'
-    +'<div style="font-size:12px;color:rgba(255,255,255,.75);margin-top:2px">'+esc(cn)+(sn?'-'+esc(sn):'')+' · s/o '+esc(stu?.father_name||'—')+'</div></div></div>'
+    +'<div style="font-size:12px;color:rgba(255,255,255,.75);margin-top:2px">'+esc(cn)+(sn?'-'+esc(sn):'')+' · '+sdo(stu?.gender)+' '+esc(stu?.father_name||'—')+'</div></div></div>'
   h+='<div style="padding:18px 22px">'
   if(!teacherObs.length){
     h+='<div style="text-align:center;padding:24px;color:var(--ink-faint)">No subject teachers assigned.</div>'

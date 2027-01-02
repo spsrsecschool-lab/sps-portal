@@ -2987,6 +2987,7 @@ const $=id=>document.getElementById(id)
 const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
 const ini=(n='')=>n.trim().split(/\s+/).map(w=>w[0]).join('').slice(0,2).toUpperCase()||'?'
 const esc=s=>String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')
+const sdo=g=>(g||'').toLowerCase()==='female'?'d/o':'s/o'
 const fmtD=d=>d?new Date(d+'T00:00:00').toLocaleDateString('en-IN',{day:'2-digit',month:'short',year:'numeric'}):'—'
 const fmtDT=d=>{if(!d)return'—';const dt=new Date(d);return dt.toLocaleDateString('en-IN',{day:'2-digit',month:'short'})+' '+dt.toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit',hour12:true})}
 const rel=iso=>{if(!iso)return'';const m=Math.floor((Date.now()-new Date(iso))/60000);if(m<2)return'Just now';if(m<60)return m+'m ago';const h=Math.floor(m/60);if(h<24)return h+'h ago';return fmtD(iso.slice(0,10))}
@@ -5321,7 +5322,7 @@ async function loadFlagLog(){
   const sMap={},enrollMap={}
   const sids=[...new Set(rows.map(r=>r.student_id).filter(Boolean))]
   if(sids.length){
-    const{data:sts}=await sb.from('students').select('student_id,full_name,father_name').in('student_id',sids)
+    const{data:sts}=await sb.from('students').select('student_id,full_name,father_name,gender').in('student_id',sids)
     ;(sts||[]).forEach(s=>sMap[s.student_id]=s)
     const{data:enr}=await sb.from('student_enrollments').select('enrollment_id,student_id,roll_no,classes(name),class_sections(name)').eq('session_id',SESS?.session_id||'').eq('status','active').in('student_id',sids)
     ;(enr||[]).forEach(e=>enrollMap[e.student_id]=e)
@@ -5361,7 +5362,7 @@ async function loadFlagLog(){
     let resolveNotesHtml=''
     if(!isPending&&r.resolve_notes){resolveNotesHtml='<div style="margin-top:6px;font-size:12px;background:#EFF6FF;padding:8px 12px;border-radius:var(--radius-sm);color:#1E40AF"><b>Teacher\'s note:</b> '+esc(r.resolve_notes)+'</div>'}
     const revertBtn=isPending?'':'<button type="button" onclick="revertFlagToPending(\''+esc(r.id)+'\',\''+esc(r.student_id)+'\')" style="background:none;border:1px solid #F59E0B;color:#D97706;font-size:11px;font-weight:700;padding:4px 10px;border-radius:6px;cursor:pointer">Revert to Pending</button>'
-    return '<div class="card" style="padding:16px;margin-bottom:10px"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><div style="font-size:14px">'+rollBadge+nameLink+'<span style="font-weight:400;color:var(--ink-soft);font-size:12px;margin-left:8px">s/o '+esc(st.father_name||'—')+'</span>'+classLabel+'</div>'+badge+'</div>'
+    return '<div class="card" style="padding:16px;margin-bottom:10px"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><div style="font-size:14px">'+rollBadge+nameLink+'<span style="font-weight:400;color:var(--ink-soft);font-size:12px;margin-left:8px">'+sdo(st.gender)+' '+esc(st.father_name||'—')+'</span>'+classLabel+'</div>'+badge+'</div>'
       +'<div style="font-size:12px;color:var(--ink-soft)">Flagged by <b>'+esc(flaggedBy)+'</b> on '+flaggedAt+'</div>'
       +(r.flag_notes?'<div style="margin-top:6px;font-size:12.5px;background:#FEF9C3;padding:8px 12px;border-radius:var(--radius-sm);color:#92400E">'+esc(r.flag_notes)+'</div>':'')
       +resolveHtml+resolveNotesHtml
@@ -5404,7 +5405,7 @@ async function loadStudentNotes(){
     html+='<div class="card notes-card" data-search="'+esc(searchData)+'" style="padding:14px;margin-bottom:8px"><div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">'
       +(e.roll_no?'<span style="background:var(--lav-100);color:var(--indigo-dark);font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:999px">Roll '+e.roll_no+'</span>':'')
       +'<a href="#" onclick="event.preventDefault();openProfile(\''+esc(e.enrollment_id)+'\')" style="font-weight:700;font-size:13.5px;color:var(--indigo);text-decoration:none">'+esc(s.full_name||'—')+'</a>'
-      +'<span style="color:var(--ink-soft);font-size:12px">s/o '+esc(s.father_name||'—')+'</span>'
+      +'<span style="color:var(--ink-soft);font-size:12px">'+sdo(s.gender)+' '+esc(s.father_name||'—')+'</span>'
       +(classSec?'<span style="color:var(--ink-faint);font-size:11px">'+esc(classSec)+'</span>':'')
       +affBtn
       +'</div>'
@@ -5527,10 +5528,10 @@ async function remSearchStudents(q){
   clearTimeout(_remSearchDebounce)
   if(!q||q.length<2){$('rem_stu_results').style.display='none';return}
   _remSearchDebounce=setTimeout(async()=>{
-    const{data}=await sb.from('student_enrollments').select('enrollment_id,roll_no,students!inner(student_id,full_name,father_name,phone),classes(name),class_sections(name)').eq('session_id',SESS?.session_id||'').eq('status','active').eq('relieved',false).or('full_name.ilike.%'+q+'%,father_name.ilike.%'+q+'%',{foreignTable:'students'}).limit(15)
+    const{data}=await sb.from('student_enrollments').select('enrollment_id,roll_no,students!inner(student_id,full_name,father_name,phone,gender),classes(name),class_sections(name)').eq('session_id',SESS?.session_id||'').eq('status','active').eq('relieved',false).or('full_name.ilike.%'+q+'%,father_name.ilike.%'+q+'%',{foreignTable:'students'}).limit(15)
     const el=$('rem_stu_results')
     if(!data?.length){el.innerHTML='<div style="padding:10px;font-size:12px;color:var(--ink-faint)">No students found</div>';el.style.display='block';return}
-    el.innerHTML=data.map(e=>{const s=e.students;return'<div onclick="remPickStudent(\''+e.enrollment_id+'\',\''+s.student_id+'\',\''+esc(s.full_name)+'\',\''+esc((e.classes?.name||'')+'-'+(e.class_sections?.name||''))+'\')" style="padding:8px 12px;cursor:pointer;border-bottom:1px solid var(--line);font-size:13px;display:flex;justify-content:space-between" onmouseenter="this.style.background=\'var(--lav-100)\'" onmouseleave="this.style.background=\'\'"><span><b>'+esc(s.full_name)+'</b> s/o '+esc(s.father_name||'')+'</span><span style="color:var(--ink-faint);font-size:11px">'+esc((e.classes?.name||'')+'-'+(e.class_sections?.name||''))+'</span></div>'}).join('')
+    el.innerHTML=data.map(e=>{const s=e.students;return'<div onclick="remPickStudent(\''+e.enrollment_id+'\',\''+s.student_id+'\',\''+esc(s.full_name)+'\',\''+esc((e.classes?.name||'')+'-'+(e.class_sections?.name||''))+'\')" style="padding:8px 12px;cursor:pointer;border-bottom:1px solid var(--line);font-size:13px;display:flex;justify-content:space-between" onmouseenter="this.style.background=\'var(--lav-100)\'" onmouseleave="this.style.background=\'\'"><span><b>'+esc(s.full_name)+'</b> '+sdo(s.gender)+' '+esc(s.father_name||'')+'</span><span style="color:var(--ink-faint);font-size:11px">'+esc((e.classes?.name||'')+'-'+(e.class_sections?.name||''))+'</span></div>'}).join('')
     el.style.display='block'
   },300)
 }
@@ -5639,7 +5640,7 @@ async function loadAffidavitTab(){
     html+='<div class="card aff-card" data-search="'+esc(affSearchData)+'" style="padding:14px;margin-bottom:8px"><div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap">'
       +(e.roll_no?'<span style="background:var(--lav-100);color:var(--indigo-dark);font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:999px">Roll '+e.roll_no+'</span>':'')
       +'<a href="#" onclick="event.preventDefault();openProfile(\''+esc(e.enrollment_id)+'\')" style="font-weight:700;font-size:13.5px;color:var(--indigo);text-decoration:none">'+esc(s.full_name||'—')+'</a>'
-      +'<span style="color:var(--ink-soft);font-size:12px">s/o '+esc(s.father_name||'—')+'</span>'
+      +'<span style="color:var(--ink-soft);font-size:12px">'+sdo(s.gender)+' '+esc(s.father_name||'—')+'</span>'
       +'<span style="font-size:10px;font-weight:700;padding:2px 10px;border-radius:999px;color:#fff;background:'+(stColors[st]||'#999')+'">'+esc(stLabels[st]||st)+'</span>'
       +(s.profile_locked?'<span style="font-size:10px;font-weight:700;padding:2px 8px;border-radius:999px;background:#FEE2E2;color:#991B1B">LOCKED</span>':'')
       +(classSec?'<span style="color:var(--ink-faint);font-size:11px;margin-left:auto">'+esc(classSec)+'</span>':'')
@@ -5717,7 +5718,7 @@ async function openAffDetailsForm(studentId, enrollmentId){
     '<input type="hidden" id="aff_sid" value="'+esc(studentId)+'">'+
     '<input type="hidden" id="aff_eid" value="'+esc(enrollmentId)+'">'+
     '<input type="hidden" id="aff_id" value="'+esc(a.affidavit_id||'')+'">'+
-    '<div style="background:#FEF9C3;padding:10px 12px;border-radius:var(--radius-sm);font-size:12px;color:#713F12;margin-bottom:14px"><strong>Current Details:</strong> '+esc(s.full_name)+' s/o '+esc(s.father_name||'')+', DOB: '+esc(s.dob||'N/A')+', Class: '+esc(className)+'</div>'+
+    '<div style="background:#FEF9C3;padding:10px 12px;border-radius:var(--radius-sm);font-size:12px;color:#713F12;margin-bottom:14px"><strong>Current Details:</strong> '+esc(s.full_name)+' '+sdo(s.gender)+' '+esc(s.father_name||'')+', DOB: '+esc(s.dob||'N/A')+', Class: '+esc(className)+'</div>'+
     '<div style="font-size:11px;font-weight:700;text-transform:uppercase;color:var(--ink-soft);letter-spacing:.06em;margin-bottom:10px">Revised Student Details</div>'+
     '<div class="form-row"><div class="fg"><label>Student Name *</label><input id="aff_name" value="'+esc(a.new_student_name||s.full_name||'')+'"></div><div class="fg"><label>Gender *</label><select id="aff_gender"><option value="Male"'+((a.gender||s.gender)==='Male'?' selected':'')+'>Male</option><option value="Female"'+((a.gender||s.gender)==='Female'?' selected':'')+'>Female</option></select></div></div>'+
     '<div class="form-row"><div class="fg"><label>Father\'s Name *</label><input id="aff_father" value="'+esc(a.new_father_name||s.father_name||'')+'"></div><div class="fg"><label>Mother\'s Name *</label><input id="aff_mother" value="'+esc(a.new_mother_name||s.mother_name||'')+'"></div></div>'+
@@ -6402,7 +6403,20 @@ async function uploadDoc(){
   const{error:upErr}=await R2.upload(path,file,{upsert:true})
   if(upErr){hideUploadOverlay();toast('Upload failed: '+upErr.message,'error');return}
   const{data:{publicUrl}}=R2.getPublicUrl(path)
-  await sb.from('student_documents').insert({student_id:sid,file_url:publicUrl,file_type:type,uploaded_by_type:'admin',uploaded_by_id:SPS.admin?.admin_id,uploaded_at:new Date().toISOString()})
+  const now=new Date().toISOString()
+  const adminId=SPS.admin?.admin_id
+  await sb.from('student_documents').insert({student_id:sid,file_url:publicUrl,file_type:type,uploaded_by_type:'admin',uploaded_by_id:adminId,uploaded_at:now})
+  if(type==='Family ID'){
+    const{data:stu}=await sb.from('students').select('family_code').eq('student_id',sid).maybeSingle()
+    if(stu?.family_code){
+      const{data:siblings}=await sb.from('students').select('student_id').eq('family_code',stu.family_code).neq('student_id',sid)
+      if(siblings?.length){
+        const inserts=siblings.map(s=>({student_id:s.student_id,file_url:publicUrl,file_type:'Family ID',uploaded_by_type:'admin',uploaded_by_id:adminId,uploaded_at:now}))
+        await sb.from('student_documents').insert(inserts)
+        toast('Family ID shared with '+siblings.length+' sibling'+(siblings.length>1?'s':''),'success')
+      }
+    }
+  }
   _docPicked=null
   hideUploadOverlay();toast('Document uploaded','success');closeModal();openProfile(_profileEnrollId)
   }catch(err){hideUploadOverlay();toast('Upload failed: '+err.message,'error')}
@@ -6466,7 +6480,18 @@ async function runBulkDocUpload(){
       const{error:upErr}=await R2.upload(path,file,{upsert:true})
       if(upErr){fail++;continue}
       const{data:{publicUrl}}=R2.getPublicUrl(path)
-      await sb.from('student_documents').insert({student_id,file_url:publicUrl,file_type:type,uploaded_by_type:'admin',uploaded_by_id:SPS.admin?.admin_id,uploaded_at:new Date().toISOString()})
+      const now=new Date().toISOString()
+      const adminId=SPS.admin?.admin_id
+      await sb.from('student_documents').insert({student_id,file_url:publicUrl,file_type:type,uploaded_by_type:'admin',uploaded_by_id:adminId,uploaded_at:now})
+      if(type==='Family ID'){
+        const{data:stu}=await sb.from('students').select('family_code').eq('student_id',student_id).maybeSingle()
+        if(stu?.family_code){
+          const{data:siblings}=await sb.from('students').select('student_id').eq('family_code',stu.family_code).neq('student_id',student_id)
+          if(siblings?.length){
+            await sb.from('student_documents').insert(siblings.map(s=>({student_id:s.student_id,file_url:publicUrl,file_type:'Family ID',uploaded_by_type:'admin',uploaded_by_id:adminId,uploaded_at:now})))
+          }
+        }
+      }
       ok++
     }catch(e){fail++}
   }
@@ -9157,7 +9182,7 @@ async function mfcOnSectionChange(){
 }
 async function mfcLoadStudents(){
   const classId=$('mfcClass').value;if(!classId){_mfcStudentsCache=[];return}
-  let q=sb.from('student_enrollments').select('enrollment_id,roll_no,section_id,class_id,students!inner(student_id,full_name,father_name),classes(name),class_sections(name)').eq('class_id',classId).eq('session_id',SESS?.session_id||'').eq('status','active').eq('relieved',false).order('students(full_name)')
+  let q=sb.from('student_enrollments').select('enrollment_id,roll_no,section_id,class_id,students!inner(student_id,full_name,father_name,gender),classes(name),class_sections(name)').eq('class_id',classId).eq('session_id',SESS?.session_id||'').eq('status','active').eq('relieved',false).order('students(full_name)')
   const secId=$('mfcSection').value;if(secId)q=q.eq('section_id',secId)
   const{data}=await q
   _mfcStudentsCache=(data||[]).filter(e=>e.students)
@@ -9173,18 +9198,18 @@ function mfcSearchStudent(){
     if(!matches.length){box.innerHTML='<div style="color:var(--ink-faint);font-size:12px;padding:8px">No results.</div>';box.style.display='block';return}
     box.innerHTML=matches.map(e=>{
       const sec=e.class_sections?.name||''
-      return '<div onmousedown="mfcSelectStudent(\''+e.enrollment_id+'\',\''+esc(e.students.full_name).replace(/'/g,"\\'")+'\',\''+esc(e.classes?.name||'').replace(/'/g,"\\'")+'\',\''+esc(sec).replace(/'/g,"\\'")+'\',\''+esc(e.students.father_name||'').replace(/'/g,"\\'")+'\')" style="padding:9px 13px;cursor:pointer;border-bottom:1px solid var(--line);font-size:13px" onmouseover="this.style.background=\'var(--lav-100)\'" onmouseout="this.style.background=\'\'">'
+      return '<div onmousedown="mfcSelectStudent(\''+e.enrollment_id+'\',\''+esc(e.students.full_name).replace(/'/g,"\\'")+'\',\''+esc(e.classes?.name||'').replace(/'/g,"\\'")+'\',\''+esc(sec).replace(/'/g,"\\'")+'\',\''+esc(e.students.father_name||'').replace(/'/g,"\\'")+'\',\''+esc(e.students.gender||'').replace(/'/g,"\\'")+'\')" style="padding:9px 13px;cursor:pointer;border-bottom:1px solid var(--line);font-size:13px" onmouseover="this.style.background=\'var(--lav-100)\'" onmouseout="this.style.background=\'\'">'
         +'<b>'+esc(e.students.full_name)+'</b>'
-        +' <span style="color:var(--ink-faint);font-size:11.5px">s/o '+esc(e.students.father_name||'—')+' · '+esc(e.classes?.name||'')+'-'+esc(sec)+'</span>'
+        +' <span style="color:var(--ink-faint);font-size:11.5px">'+sdo(e.students.gender)+' '+esc(e.students.father_name||'—')+' · '+esc(e.classes?.name||'')+'-'+esc(sec)+'</span>'
         +'</div>'
     }).join('')
     box.style.display='block'
   },150)
 }
-async function mfcSelectStudent(eid,name,cls,sec,father){
+async function mfcSelectStudent(eid,name,cls,sec,father,gender){
   _mfcSelectedEnrollment=eid
   $('mfcSelectedStudent').style.display='block'
-  $('mfcSelectedStudent').innerHTML='<div class="pill pill-pur" style="font-size:12px;padding:6px 12px">'+esc(name)+' — '+esc(cls)+'-'+esc(sec)+' (s/o '+esc(father)+')<button onclick="_mfcSelectedEnrollment=null;$(\'mfcSelectedStudent\').style.display=\'none\';$(\'mfcFeesList\').style.display=\'none\';$(\'mfcStudent\').value=\'\'" style="background:none;border:none;cursor:pointer;margin-left:8px;color:var(--ink-faint);font-size:14px">×</button></div>'
+  $('mfcSelectedStudent').innerHTML='<div class="pill pill-pur" style="font-size:12px;padding:6px 12px">'+esc(name)+' — '+esc(cls)+'-'+esc(sec)+' ('+sdo(gender)+' '+esc(father)+')<button onclick="_mfcSelectedEnrollment=null;$(\'mfcSelectedStudent\').style.display=\'none\';$(\'mfcFeesList\').style.display=\'none\';$(\'mfcStudent\').value=\'\'" style="background:none;border:none;cursor:pointer;margin-left:8px;color:var(--ink-faint);font-size:14px">×</button></div>'
   $('mfcStudentResults').style.display='none';$('mfcStudent').value=''
   mfcLoadStudentFees(eid,name)
 }
@@ -11166,7 +11191,7 @@ async function loadHdReqList(){
   const{data:reqs}=await sb.from('halfday_requests').select('*').eq('session_id',SESS?.session_id||'').order('created_at',{ascending:false})
   if(!reqs||!reqs.length){emp(wrap,'No half day requests.');_hdReqs=[];updateHdReqBadge();return}
   const eids=[...new Set(reqs.map(r=>r.enrollment_id))]
-  const{data:enr}=await sb.from('student_enrollments').select('enrollment_id,student_id,roll_no,class_id,section_id,classes(name,sort_order),class_sections(name),students(full_name,father_name,photo_url)').in('enrollment_id',eids).eq('session_id',SESS?.session_id||'')
+  const{data:enr}=await sb.from('student_enrollments').select('enrollment_id,student_id,roll_no,class_id,section_id,classes(name,sort_order),class_sections(name),students(full_name,father_name,photo_url,gender)').in('enrollment_id',eids).eq('session_id',SESS?.session_id||'')
   const enrMap={};(enr||[]).forEach(e=>enrMap[e.enrollment_id]=e)
   const tIds=[...new Set(reqs.map(r=>r.requested_by).filter(Boolean))]
   const cIds=[...new Set(reqs.map(r=>r.coordinator_id).filter(Boolean))]
@@ -11222,7 +11247,7 @@ function renderHdReqList(){
     return '<div class="card" style="padding:16px;margin-bottom:10px">'
       +'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">'
       +'<div><span style="font-weight:700;font-size:14px">'+esc(st.full_name||'—')+'</span>'
-      +'<span style="color:var(--ink-soft);font-size:12px;margin-left:8px">s/o '+esc(st.father_name||'—')+'</span>'
+      +'<span style="color:var(--ink-soft);font-size:12px;margin-left:8px">'+sdo(st.gender)+' '+esc(st.father_name||'—')+'</span>'
       +'<span style="color:var(--ink-faint);font-size:11px;margin-left:8px">'+esc(cls)+'</span>'
       +'<span style="color:var(--ink-faint);font-size:11px;margin-left:6px">Roll '+esc(en.roll_no||'—')+'</span></div>'
       +hdReqStatusBadge(r.status)+'</div>'
@@ -20743,7 +20768,7 @@ async function openObsStudentFile(studentId,classId,sectionId){
   const cn=(ALL_CLASSES||[]).find(c=>c.class_id===classId)?.name||'?'
   const sn=_obsSections[sectionId]?.name||''
   const[stuRes,obsRes,mapRes]=await Promise.all([
-    sb.from('students').select('student_id,full_name,father_name,photo_url').eq('student_id',studentId).single(),
+    sb.from('students').select('student_id,full_name,father_name,photo_url,gender').eq('student_id',studentId).single(),
     sb.from('student_observations').select('*').eq('session_id',SESS.session_id).eq('student_id',studentId),
     sb.from('teacher_subject_class_map').select('teacher_id,subject_id,subjects(name),teachers(full_name)').eq('session_id',SESS.session_id).eq('class_id',classId).eq('section_id',sectionId)
   ])
@@ -20766,7 +20791,7 @@ async function openObsStudentFile(studentId,classId,sectionId){
     h+='<div style="width:60px;height:60px;border-radius:14px;background:rgba(255,255,255,.2);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:900;font-size:22px;border:3px solid rgba(255,255,255,.3)">'+initials+'</div>'
   }
   h+='<div><div style="font-size:20px;font-weight:900;color:#fff">'+esc(stu?.full_name||'?')+'</div>'
-    +'<div style="font-size:13px;color:rgba(255,255,255,.75);margin-top:2px">'+esc(cn)+(sn?'-'+esc(sn):'')+' · s/o '+esc(stu?.father_name||'—')+'</div></div></div>'
+    +'<div style="font-size:13px;color:rgba(255,255,255,.75);margin-top:2px">'+esc(cn)+(sn?'-'+esc(sn):'')+' · '+sdo(stu?.gender)+' '+esc(stu?.father_name||'—')+'</div></div></div>'
   h+='<div style="padding:20px 28px">'
   if(!teacherObs.length){
     h+='<div style="text-align:center;padding:30px;color:var(--ink-faint)">No subject teachers assigned for this class.</div>'
