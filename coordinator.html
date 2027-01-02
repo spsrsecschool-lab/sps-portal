@@ -409,6 +409,7 @@ const TITLES={dashboard:'Dashboard',attmonitor:'My Wing Attendance',attreport:'A
 
 const $=id=>document.getElementById(id)
 function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')}
+const sdo=g=>(g||'').toLowerCase()==='female'?'d/o':'s/o'
 function today(){return new Date().toISOString().slice(0,10)}
 function ini(n){return (n||'?').split(' ').map(w=>w[0]).join('').slice(0,2).toUpperCase()}
 function fmtDate(s){if(!s)return '—';const d=new Date(s+(s.length<=10?'T12:00:00':''));return isNaN(d)?'—':d.toLocaleDateString('en-IN',{day:'2-digit',month:'short',year:'numeric'})}
@@ -1554,7 +1555,7 @@ async function loadHdRequests(){
   const{data:reqs}=await sb.from('halfday_requests').select('*').eq('session_id',SESS?.session_id||'').order('created_at',{ascending:false})
   if(!reqs||!reqs.length){emp(wrap,'No half day requests.');_hdRequests=[];updateHdBadge();return}
   const eids=[...new Set(reqs.map(r=>r.enrollment_id))]
-  const{data:enr}=await sb.from('student_enrollments').select('enrollment_id,student_id,roll_no,class_id,section_id,classes(name),class_sections(name),students(full_name,father_name,phone,alt_phone)').in('enrollment_id',eids).eq('session_id',SESS?.session_id||'')
+  const{data:enr}=await sb.from('student_enrollments').select('enrollment_id,student_id,roll_no,class_id,section_id,classes(name),class_sections(name),students(full_name,father_name,phone,alt_phone,gender)').in('enrollment_id',eids).eq('session_id',SESS?.session_id||'')
   const enrMap={};(enr||[]).forEach(e=>enrMap[e.enrollment_id]=e)
   const tIds=[...new Set(reqs.map(r=>r.requested_by).filter(Boolean))]
   const{data:tchs}=tIds.length?await sb.from('teachers').select('teacher_id,full_name').in('teacher_id',tIds):{data:[]}
@@ -1600,7 +1601,7 @@ function renderHdRequests(){
     return '<div class="card" style="padding:16px;margin-bottom:10px">'
       +'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">'
       +'<div><span style="font-weight:700;font-size:14px">'+esc(st.full_name||'—')+'</span>'
-      +'<span style="color:var(--ink-soft);font-size:12px;margin-left:8px">s/o '+esc(st.father_name||'—')+'</span>'
+      +'<span style="color:var(--ink-soft);font-size:12px;margin-left:8px">'+sdo(st.gender)+' '+esc(st.father_name||'—')+'</span>'
       +callBtn
       +'<span style="color:var(--ink-faint);font-size:11px;margin-left:8px">'+esc(cls)+'</span>'
       +'<span style="color:var(--ink-faint);font-size:11px;margin-left:6px">Roll '+esc(en.roll_no||'—')+'</span></div>'

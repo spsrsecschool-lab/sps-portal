@@ -481,6 +481,7 @@ tbody tr:hover td{background:var(--lav-50)}
 <script>
 const $=id=>document.getElementById(id)
 function esc(s){const d=document.createElement('div');d.textContent=s;return d.innerHTML}
+const sdo=g=>(g||'').toLowerCase()==='female'?'d/o':'s/o'
 function toast(msg,type='info'){const t=document.createElement('div');t.className='toast-item '+type;t.textContent=msg;$('toastBox').appendChild(t);setTimeout(()=>t.remove(),3500)}
 function fmtINR(n){return '₹'+Number(n||0).toLocaleString('en-IN')}
 function today(){return new Date().toISOString().slice(0,10)}
@@ -1093,7 +1094,7 @@ async function onSellClassChange(){
   const classId=$('sellClass').value
   if(!classId)return
   const{data}=await sb.from('student_enrollments')
-    .select('enrollment_id,students!inner(student_id,full_name,father_name),classes(name),class_sections(name)')
+    .select('enrollment_id,students!inner(student_id,full_name,father_name,gender),classes(name),class_sections(name)')
     .eq('class_id',classId).eq('session_id',SESS?.session_id||'').eq('status','active').eq('relieved',false)
     .order('students(full_name)')
   _sellStudentsCache=(data||[]).filter(e=>e.students)
@@ -1110,22 +1111,22 @@ function searchStudentsSell(){
     if(!matches.length){box.innerHTML='<div style="color:var(--ink-faint);font-size:12px;padding:8px">No results.</div>';box.style.display='block';return}
     box.innerHTML=matches.map(e=>{
       const sec=e.class_sections?.name||''
-      return '<div onmousedown="selectSellStudent(\''+e.enrollment_id+'\',\''+esc(e.students.full_name).replace(/'/g,"\\'")+'\',\''+esc(e.classes?.name||'').replace(/'/g,"\\'")+'\',\''+esc(sec).replace(/'/g,"\\'")+'\',\''+esc(e.students.father_name||'').replace(/'/g,"\\'")+'\')" '
+      return '<div onmousedown="selectSellStudent(\''+e.enrollment_id+'\',\''+esc(e.students.full_name).replace(/'/g,"\\'")+'\',\''+esc(e.classes?.name||'').replace(/'/g,"\\'")+'\',\''+esc(sec).replace(/'/g,"\\'")+'\',\''+esc(e.students.father_name||'').replace(/'/g,"\\'")+'\',\''+esc(e.students.gender||'').replace(/'/g,"\\'")+'\')" '
         +'style="padding:9px 13px;cursor:pointer;border-bottom:1px solid var(--line);font-size:13px" '
         +'onmouseover="this.style.background=\'var(--lav-100)\'" onmouseout="this.style.background=\'\'">'
         +'<b>'+esc(e.students.full_name)+'</b>'
-        +' <span style="color:var(--ink-faint);font-size:11.5px">s/o '+esc(e.students.father_name||'—')+' · '+esc(e.classes?.name||'')+'-'+esc(sec)+'</span>'
+        +' <span style="color:var(--ink-faint);font-size:11.5px">'+sdo(e.students.gender)+' '+esc(e.students.father_name||'—')+' · '+esc(e.classes?.name||'')+'-'+esc(sec)+'</span>'
         +'</div>'
     }).join('')
     box.style.display='block'
   },150)
 }
 
-function selectSellStudent(eid,name,cls,sec,father){
+function selectSellStudent(eid,name,cls,sec,father,gender){
   _sellEid=eid
-  _sellStudentInfo={name,cls,sec,father}
+  _sellStudentInfo={name,cls,sec,father,gender}
   $('sellSelectedStudent').style.display='block'
-  $('sellSelectedStudent').innerHTML='<div class="pill pill-pur" style="font-size:12px;padding:6px 12px">'+esc(name)+' — '+esc(cls)+'-'+esc(sec)+' (s/o '+esc(father)+')</div>'
+  $('sellSelectedStudent').innerHTML='<div class="pill pill-pur" style="font-size:12px;padding:6px 12px">'+esc(name)+' — '+esc(cls)+'-'+esc(sec)+' ('+sdo(gender)+' '+esc(father)+')</div>'
   $('sellStudentResults').style.display='none'
   $('sellStudent').value=''
   updateSellBtnState()
@@ -1381,7 +1382,7 @@ function showSaleBill(isPartial){
     n++;const price=getItemPrice(item)
     rows+='<tr><td style="padding:6px 8px">'+n+'</td><td style="padding:6px 8px">'+esc(item.inv_articles?.name||'—')+'</td><td style="padding:6px 8px">'+(item.size||'—')+'</td><td style="padding:6px 8px;text-align:right" class="mono">'+fmtINR(price)+'</td></tr>'
   })
-  let body='<div style="margin-bottom:12px;font-size:13px"><b>'+esc(s.name||'—')+'</b> — '+esc(s.cls||'')+'-'+esc(s.sec||'')+' (s/o '+esc(s.father||'—')+')</div>'
+  let body='<div style="margin-bottom:12px;font-size:13px"><b>'+esc(s.name||'—')+'</b> — '+esc(s.cls||'')+'-'+esc(s.sec||'')+' ('+sdo(s.gender)+' '+esc(s.father||'—')+')</div>'
   body+='<div style="margin-bottom:8px;font-size:12px">Payment: <b>'+esc(isPartial?'Partial ('+mode+')':mode==='cash'?'Cash':'Online')+'</b></div>'
   body+='<table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr style="background:var(--lav-100)"><th style="padding:6px 8px;text-align:left">#</th><th style="padding:6px 8px;text-align:left">Article</th><th style="padding:6px 8px;text-align:left">Size</th><th style="padding:6px 8px;text-align:right">Price</th></tr></thead><tbody>'+rows+'</tbody></table>'
   if(discount>0)body+='<div style="text-align:right;font-size:13px;padding:6px 8px 0;color:var(--success)">Set Discount: -'+fmtINR(discount)+'</div>'
@@ -1489,7 +1490,7 @@ async function onExchClassChange(){
   const classId=$('exchClass').value
   if(!classId)return
   const{data}=await sb.from('student_enrollments')
-    .select('enrollment_id,students!inner(student_id,full_name,father_name),classes(name),class_sections(name)')
+    .select('enrollment_id,students!inner(student_id,full_name,father_name,gender),classes(name),class_sections(name)')
     .eq('class_id',classId).eq('session_id',SESS?.session_id||'').eq('status','active').eq('relieved',false)
     .order('students(full_name)')
   _exchStudentsCache=(data||[]).filter(e=>e.students)
@@ -1506,21 +1507,21 @@ function searchStudentsExch(){
     if(!matches.length){box.innerHTML='<div style="color:var(--ink-faint);font-size:12px;padding:8px">No results.</div>';box.style.display='block';return}
     box.innerHTML=matches.map(e=>{
       const sec=e.class_sections?.name||''
-      return '<div onmousedown="selectExchStudent(\''+e.enrollment_id+'\',\''+esc(e.students.full_name).replace(/'/g,"\\'")+'\',\''+esc(e.classes?.name||'').replace(/'/g,"\\'")+'\',\''+esc(sec).replace(/'/g,"\\'")+'\',\''+esc(e.students.father_name||'').replace(/'/g,"\\'")+'\')" '
+      return '<div onmousedown="selectExchStudent(\''+e.enrollment_id+'\',\''+esc(e.students.full_name).replace(/'/g,"\\'")+'\',\''+esc(e.classes?.name||'').replace(/'/g,"\\'")+'\',\''+esc(sec).replace(/'/g,"\\'")+'\',\''+esc(e.students.father_name||'').replace(/'/g,"\\'")+'\',\''+esc(e.students.gender||'').replace(/'/g,"\\'")+'\')" '
         +'style="padding:9px 13px;cursor:pointer;border-bottom:1px solid var(--line);font-size:13px" '
         +'onmouseover="this.style.background=\'var(--lav-100)\'" onmouseout="this.style.background=\'\'">'
         +'<b>'+esc(e.students.full_name)+'</b>'
-        +' <span style="color:var(--ink-faint);font-size:11.5px">s/o '+esc(e.students.father_name||'—')+' · '+esc(e.classes?.name||'')+'-'+esc(sec)+'</span>'
+        +' <span style="color:var(--ink-faint);font-size:11.5px">'+sdo(e.students.gender)+' '+esc(e.students.father_name||'—')+' · '+esc(e.classes?.name||'')+'-'+esc(sec)+'</span>'
         +'</div>'
     }).join('')
     box.style.display='block'
   },150)
 }
 
-async function selectExchStudent(eid,name,cls,sec,father){
+async function selectExchStudent(eid,name,cls,sec,father,gender){
   _exchEid=eid;_exchOldItems=[];_exchOldItem=null;_exchNewItems=[]
   $('exchSelectedStudent').style.display='block'
-  $('exchSelectedStudent').innerHTML='<div class="pill pill-pur" style="font-size:12px;padding:6px 12px">'+esc(name)+' — '+esc(cls)+'-'+esc(sec)+' (s/o '+esc(father)+')</div>'
+  $('exchSelectedStudent').innerHTML='<div class="pill pill-pur" style="font-size:12px;padding:6px 12px">'+esc(name)+' — '+esc(cls)+'-'+esc(sec)+' ('+sdo(gender)+' '+esc(father)+')</div>'
   $('exchStudentResults').style.display='none'
   $('exchStudent').value=''
   $('exchReturnInfo').style.display='none'
@@ -1608,11 +1609,11 @@ async function onReturnQrScanned(code){
   if(_exchEid&&_exchEid!==item.sold_to_enrollment_id){toast('This item belongs to a different student','error');_exchReturnProcessing=false;return}
   _beep()
   if(!_exchEid){
-    const{data:enr}=await sb.from('student_enrollments').select('enrollment_id,students!inner(full_name,father_name),classes(name),class_sections(name)').eq('enrollment_id',item.sold_to_enrollment_id).maybeSingle()
+    const{data:enr}=await sb.from('student_enrollments').select('enrollment_id,students!inner(full_name,father_name,gender),classes(name),class_sections(name)').eq('enrollment_id',item.sold_to_enrollment_id).maybeSingle()
     if(!enr||!enr.students){toast('Student record not found for this item','error');_exchReturnProcessing=false;return}
     _exchEid=enr.enrollment_id;_exchNewItems=[]
     $('exchSelectedStudent').style.display='block'
-    $('exchSelectedStudent').innerHTML='<div class="pill pill-pur" style="font-size:12px;padding:6px 12px">'+esc(enr.students.full_name)+' — '+esc(enr.classes?.name||'')+'-'+esc(enr.class_sections?.name||'')+' (s/o '+esc(enr.students.father_name||'—')+')</div>'
+    $('exchSelectedStudent').innerHTML='<div class="pill pill-pur" style="font-size:12px;padding:6px 12px">'+esc(enr.students.full_name)+' — '+esc(enr.classes?.name||'')+'-'+esc(enr.class_sections?.name||'')+' ('+sdo(enr.students.gender)+' '+esc(enr.students.father_name||'—')+')</div>'
     $('exchStudentItems').innerHTML=''
   }
   const price=getItemPrice(item,item.inv_articles||{})
@@ -1903,7 +1904,7 @@ async function loadPartialPayments(){
   const eids=[...new Set(_ppData.map(r=>r.enrollment_id).filter(Boolean))]
   window._ppStuMap={}
   if(eids.length){
-    const{data:enr}=await sb.from('student_enrollments').select('enrollment_id,roll_no,students!inner(full_name,father_name),classes(name),class_sections(name)').in('enrollment_id',eids)
+    const{data:enr}=await sb.from('student_enrollments').select('enrollment_id,roll_no,students!inner(full_name,father_name,gender),classes(name),class_sections(name)').in('enrollment_id',eids)
     ;(enr||[]).forEach(e=>{window._ppStuMap[e.enrollment_id]=e})
   }
   const pending=_ppData.filter(r=>r.status==='pending')
@@ -1950,7 +1951,7 @@ function renderPartialList(){
     return '<div class="card" style="padding:16px;margin-bottom:10px">'
       +'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:6px">'
       +'<div><span style="font-weight:700;font-size:14px">'+esc(stu.full_name||'Unknown')+'</span>'
-      +'<span style="font-size:12px;color:var(--ink-soft);margin-left:8px">s/o '+esc(stu.father_name||'—')+'</span>'
+      +'<span style="font-size:12px;color:var(--ink-soft);margin-left:8px">'+sdo(stu.gender)+' '+esc(stu.father_name||'—')+'</span>'
       +(cls?'<span style="font-size:11px;color:var(--ink-faint);margin-left:8px">'+esc(cls)+'</span>':'')+'</div>'
       +badge+'</div>'
       +'<div style="font-size:12px;color:var(--ink-soft);margin-bottom:4px">'+created+'</div>'
@@ -2050,7 +2051,7 @@ async function ppLoadStudents(){
   $('ppSelectedStudent').style.display='none'
   const classId=$('ppClass')?.value
   if(!classId)return
-  const{data}=await sb.from('student_enrollments').select('enrollment_id,students!inner(full_name,father_name),classes(name),class_sections(name)')
+  const{data}=await sb.from('student_enrollments').select('enrollment_id,students!inner(full_name,father_name,gender),classes(name),class_sections(name)')
     .eq('class_id',classId).eq('session_id',SESS?.session_id||'').eq('status','active').eq('relieved',false)
   _ppStudentsCache=data||[]
 }
@@ -2060,7 +2061,7 @@ function ppSearchStudent(){
   if(q.length<1){box.style.display='none';return}
   const matches=_ppStudentsCache.filter(e=>e.students.full_name.toLowerCase().includes(q)).slice(0,8)
   if(!matches.length){box.innerHTML='<div style="color:var(--ink-faint);font-size:12px;padding:8px">No results.</div>';box.style.display='block';return}
-  box.innerHTML=matches.map(e=>'<div onmousedown="ppSelectStudent(\''+e.enrollment_id+'\',\''+esc(e.students.full_name).replace(/'/g,"\\'")+'\')" style="padding:8px 12px;cursor:pointer;font-size:13px;border-bottom:1px solid var(--line)" onmouseover="this.style.background=\'var(--lav-100)\'" onmouseout="this.style.background=\'\'"><b>'+esc(e.students.full_name)+'</b> <span style="color:var(--ink-faint);font-size:11px">s/o '+esc(e.students.father_name||'')+'</span></div>').join('')
+  box.innerHTML=matches.map(e=>'<div onmousedown="ppSelectStudent(\''+e.enrollment_id+'\',\''+esc(e.students.full_name).replace(/'/g,"\\'")+'\')" style="padding:8px 12px;cursor:pointer;font-size:13px;border-bottom:1px solid var(--line)" onmouseover="this.style.background=\'var(--lav-100)\'" onmouseout="this.style.background=\'\'"><b>'+esc(e.students.full_name)+'</b> <span style="color:var(--ink-faint);font-size:11px">'+sdo(e.students.gender)+' '+esc(e.students.father_name||'')+'</span></div>').join('')
   box.style.display='block'
 }
 function ppSelectStudent(eid,name){
