@@ -2415,6 +2415,19 @@ async function saveStudentProfile(){
   window._profileDiff=diff.length?diff:null
   const{error}=await sb.from('students').update(updates).eq('student_id',sid)
   if(error){toast('Failed: '+error.message,'error');return}
+  if(updates.address){
+    const{data:stu}=await sb.from('students').select('family_code,dob').eq('student_id',sid).maybeSingle()
+    if(stu?.family_code){
+      const{data:siblings}=await sb.from('students').select('student_id,dob').eq('family_code',stu.family_code).neq('student_id',sid)
+      if(siblings?.length){
+        const isEldest=!siblings.some(s=>s.dob&&stu.dob&&s.dob<stu.dob)
+        if(isEldest){
+          await sb.from('students').update({address:updates.address}).in('student_id',siblings.map(s=>s.student_id))
+          toast('Address synced to '+siblings.length+' sibling'+(siblings.length>1?'s':''),'success')
+        }
+      }
+    }
+  }
   const{data:students}=await sb.from('student_enrollments')
     .select('*,students(*)')
     .eq('class_id',MY_CLASS.class_id).eq('section_id',MY_CLASS.section_id)

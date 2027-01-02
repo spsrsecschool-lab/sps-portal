@@ -6288,6 +6288,19 @@ async function saveGP(){
   const upd={full_name:name,gender:gender||null,blood_group:blood,father_name:father||null,mother_name:mother||null,address:address||null,phone:phone||null,profile_updated_at:new Date().toISOString(),profile_updated_by:'Admin'}
   const{error}=await sb.from('students').update(upd).eq('student_id',sid)
   if(error){toast('Save failed: '+error.message,'error');return}
+  if(address){
+    const{data:stu}=await sb.from('students').select('family_code,dob').eq('student_id',sid).maybeSingle()
+    if(stu?.family_code){
+      const{data:siblings}=await sb.from('students').select('student_id,dob').eq('family_code',stu.family_code).neq('student_id',sid)
+      if(siblings?.length){
+        const isEldest=!siblings.some(s=>s.dob&&stu.dob&&s.dob<stu.dob)
+        if(isEldest){
+          await sb.from('students').update({address}).in('student_id',siblings.map(s=>s.student_id))
+          toast('Address synced to '+siblings.length+' sibling'+(siblings.length>1?'s':''),'success')
+        }
+      }
+    }
+  }
   toast('General Profile saved','success');closeModal();await loadStudents()
 }
 
