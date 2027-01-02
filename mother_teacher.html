@@ -614,7 +614,7 @@ tbody tr:nth-child(n+4){animation-delay:.08s}
 
     <!-- HALF DAY RECORDS -->
     <div class="page" id="page-halfday">
-      <div class="page-head"><div><h2>Half Day Records</h2><p>Record and view half days taken by students</p></div></div>
+      <div class="page-head"><div><h2>Half Day Requests</h2><p>Raise and track half day requests for students</p></div></div>
       <div class="card" style="margin-bottom:18px">
         <div style="position:relative">
           <label style="font-size:11px;font-weight:700;color:var(--ink-soft);text-transform:uppercase;letter-spacing:.04em;display:block;margin-bottom:6px">Search Student</label>
@@ -976,7 +976,7 @@ let CLASS_STUDENTS=[], ALL_ASSESSMENTS=[], _classRaw=[]
 let _isClassTeacher=true, _myClassTeacher=null, MY_MAPPINGS=[]
 
 const MONTHS=['Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec','Jan','Feb','Mar']
-const TITLES={dashboard:'Dashboard',messages:'Messages',marks:'Marks & Assessments',daily:'Daily Attendance',attreport:'Attendance Report',prevatt:'Previous Attendance',halfday:'Half Day Records',myclass:'Manage My Class',readmit:'Re-admission Status',rollnos:'Roll Numbers',dues:'Student Dues',examfees:'Exam Fee Collection',miscfees:'Misc Fee Collection',myattendance:'My Attendance',handbook:'Code of Conduct',notices:'Notices & Circulars',profile:'My Profile'}
+const TITLES={dashboard:'Dashboard',messages:'Messages',marks:'Marks & Assessments',daily:'Daily Attendance',attreport:'Attendance Report',prevatt:'Previous Attendance',halfday:'Half Day Requests',myclass:'Manage My Class',readmit:'Re-admission Status',rollnos:'Roll Numbers',dues:'Student Dues',examfees:'Exam Fee Collection',miscfees:'Misc Fee Collection',myattendance:'My Attendance',handbook:'Code of Conduct',notices:'Notices & Circulars',profile:'My Profile'}
 
 // ═══════════ UTILS ═══════════
 const $=id=>document.getElementById(id)
@@ -1715,28 +1715,26 @@ function hdPickStudent(eid){
   openModal('Record Half Day for '+esc(s.students?.full_name||'?'),
     '<div style="margin-bottom:16px"><div class="form-row" style="flex-wrap:wrap">'
     +'<div class="fg"><label>Date</label><input type="date" id="hd_date" value="'+today()+'" max="'+today()+'"></div>'
-    +'<div class="fg"><label>Time of Leaving</label><input type="time" id="hd_time" value="'+new Date().toTimeString().slice(0,5)+'"></div>'
-    +'</div>'
     +'<div style="margin-top:12px"><label style="font-size:11px;font-weight:700;color:var(--ink-soft);text-transform:uppercase;letter-spacing:.04em;display:block;margin-bottom:6px">Reason for Leaving</label>'
     +'<textarea id="hd_reason" rows="3" placeholder="e.g. Not feeling well, parent picked up early…" style="width:100%;font-family:var(--font);font-size:13px;padding:10px 13px;border:1.5px solid var(--line);border-radius:var(--radius-sm);outline:none;color:var(--ink);background:var(--lav-50);box-sizing:border-box;resize:vertical"></textarea>'
     +'</div></div>',
     '<button class="btn btn-ghost" onclick="closeModal()">Cancel</button>'
-    +'<button class="btn btn-primary" onclick="hdApprove(\''+eid+'\')">Approve Half Day</button>'
+    +'<button class="btn btn-primary" onclick="hdRaiseRequest(\''+eid+'\')">Raise Request</button>'
   )
 }
-async function hdApprove(eid){
-  const date=$('hd_date')?.value, time=$('hd_time')?.value, reason=$('hd_reason')?.value?.trim()
+async function hdRaiseRequest(eid){
+  const date=$('hd_date')?.value, reason=$('hd_reason')?.value?.trim()
   if(!date){toast('Please select a date','error');return}
-  if(!time){toast('Please enter the time of leaving','error');return}
   const s=CLASS_STUDENTS.find(x=>x.enrollment_id===eid)
-  const{error}=await sb.from('student_half_days').insert({
-    enrollment_id:eid, date:date, leave_time:time, reason:reason||null,
-    approved_by:TEACHER.teacher_id, session_id:SESS?.session_id||''
+  const{error}=await sb.from('halfday_requests').insert({
+    enrollment_id:eid, session_id:SESS?.session_id||'',
+    request_date:date, reason:reason||null,
+    requested_by:TEACHER.teacher_id, status:'pending'
   })
   if(error){toast('Failed: '+error.message,'error');return}
   closeModal()
-  toast('Half day approved for '+esc(s?.students?.full_name||'student'),'success')
-  logActivity('half_day_approved', TEACHER.full_name+' approved half day for '+(s?.students?.full_name||'a student')+' ('+myClassLabel()+') at '+time)
+  toast('Half day request raised for '+esc(s?.students?.full_name||'student'),'success')
+  logActivity('halfday_request', TEACHER.full_name+' raised half day request for '+(s?.students?.full_name||'a student')+' ('+myClassLabel()+')')
   $('hd_search').value=''
   loadHalfDayRecords()
 }
@@ -1746,30 +1744,35 @@ async function loadHalfDayRecords(){
   ldg(el,'Loading records…')
   const eids=CLASS_STUDENTS.map(s=>s.enrollment_id)
   if(!eids.length){emp(el,'No students in class.');return}
-  const{data:recs,error}=await sb.from('student_half_days').select('*').in('enrollment_id',eids).eq('session_id',SESS?.session_id||'').order('date',{ascending:false}).order('created_at',{ascending:false})
+  const{data:recs,error}=await sb.from('halfday_requests').select('*').in('enrollment_id',eids).eq('session_id',SESS?.session_id||'').order('created_at',{ascending:false})
   if(error){emp(el,'Error: '+error.message);return}
-  if(!recs||!recs.length){el.innerHTML='<div class="card"><div style="text-align:center;padding:30px;color:var(--ink-faint)">No half day records yet. Search a student above to record one.</div></div>';return}
+  if(!recs||!recs.length){el.innerHTML='<div class="card"><div style="text-align:center;padding:30px;color:var(--ink-faint)">No half day requests yet. Search a student above to raise one.</div></div>';return}
   const nameOf=eid=>{const s=CLASS_STUDENTS.find(x=>x.enrollment_id===eid);return s?.students?.full_name||'?'}
   const rollOf=eid=>{const s=CLASS_STUDENTS.find(x=>x.enrollment_id===eid);return s?.roll_no||'—'}
-  let h='<div class="card" style="overflow-x:auto"><table style="width:100%"><thead><tr><th>Date</th><th>Roll</th><th>Student</th><th>Left At</th><th>Reason</th><th></th></tr></thead><tbody>'
+  const statusBadge=s=>{const c={pending:['#FEF9C3','#92400E'],forwarded:['#DBEAFE','#1E40AF'],approved:['#DCFCE7','#166534'],rejected:['#FEE2E2','#991B1B']}[s]||['#F3F4F6','#374151'];return '<span style="background:'+c[0]+';color:'+c[1]+';font-size:10px;font-weight:700;padding:2px 8px;border-radius:999px;text-transform:capitalize">'+esc(s)+'</span>'}
+  let h='<div class="card" style="overflow-x:auto"><table style="width:100%"><thead><tr><th>Date</th><th>Roll</th><th>Student</th><th>Reason</th><th>Status</th><th></th></tr></thead><tbody>'
   recs.forEach(r=>{
-    h+='<tr><td style="white-space:nowrap;font-weight:600">'+fmtD(r.date)+'</td>'
+    const canWithdraw=r.status==='pending'&&r.requested_by===TEACHER.teacher_id
+    h+='<tr><td style="white-space:nowrap;font-weight:600">'+fmtD(r.request_date)+'</td>'
       +'<td class="mono" style="font-weight:700">'+esc(rollOf(r.enrollment_id))+'</td>'
       +'<td style="font-weight:600">'+esc(nameOf(r.enrollment_id))+'</td>'
-      +'<td style="white-space:nowrap">'+esc(r.leave_time)+'</td>'
       +'<td style="color:var(--ink-soft);font-size:12px;max-width:200px">'+esc(r.reason||'—')+'</td>'
-      +'<td><button class="btn btn-ghost btn-xs" style="color:var(--danger)" onclick="hdDelete(\''+r.id+'\')">Remove</button></td></tr>'
+      +'<td>'+statusBadge(r.status)+'</td>'
+      +'<td>'+(canWithdraw?'<button class="btn btn-ghost btn-xs" style="color:var(--danger)" onclick="hdDelete(\''+r.id+'\')">Withdraw</button>':'')+'</td></tr>'
   })
   h+='</tbody></table></div>'
   el.innerHTML=h
 }
 async function hdDelete(id){
-  if(!confirm('Remove this half day record?'))return
-  const{error}=await sb.from('student_half_days').delete().eq('id',id)
+  if(!confirm('Withdraw this half day request?'))return
+  const{error}=await sb.from('halfday_requests').delete().eq('id',id).eq('status','pending').eq('requested_by',TEACHER.teacher_id)
   if(error){toast('Failed: '+error.message,'error');return}
-  toast('Record removed','success')
+  toast('Request withdrawn','success')
   loadHalfDayRecords()
 }
+sb.channel('halfday-req-mt').on('postgres_changes',{event:'*',schema:'public',table:'halfday_requests'},()=>{
+  if($('page-halfday')?.classList.contains('active'))loadHalfDayRecords()
+}).subscribe()
 
 // ═══════════ ATTENDANCE REPORT ═══════════
 // ═══════════ PREVIOUS (BACKLOG) ATTENDANCE ═══════════

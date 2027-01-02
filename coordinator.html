@@ -211,6 +211,7 @@ tbody tr:hover td{background:var(--lav-50)}
     <div class="sb-label">Communication</div>
     <div class="sb-item" onclick="goTo('broadcast',this)"><svg viewBox="0 0 24 24"><path d="M3 11l18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/></svg>Wing Broadcast</div>
     <div class="sb-item" onclick="goTo('messages',this)"><svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Messages<span class="bc" id="msgBadge" style="display:none">0</span></div>
+    <div class="sb-item" onclick="goTo('halfday',this)"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>Half Day Requests<span class="bc" id="hdBadge" style="display:none">0</span></div>
     <div class="sb-item" onclick="goTo('reminders',this)"><svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>Reminders Log</div>
   </div>
   <div class="sb-foot">
@@ -351,6 +352,20 @@ tbody tr:hover td{background:var(--lav-50)}
       <div id="remLogWrap"><div class="empty">Loading…</div></div>
     </div>
 
+    <!-- HALF DAY REQUESTS -->
+    <div class="page" id="page-halfday">
+      <div class="page-head"><div><h2>Half Day Requests</h2><p>Review and forward half day requests from class teachers</p></div></div>
+      <div class="card" style="margin-bottom:16px">
+        <div class="tab-row" style="margin-bottom:0">
+          <button class="tab-btn active" onclick="switchHdTab('pending',this)">Pending</button>
+          <button class="tab-btn" onclick="switchHdTab('forwarded',this)">Forwarded</button>
+          <button class="tab-btn" onclick="switchHdTab('resolved',this)">Resolved</button>
+          <button class="tab-btn" onclick="switchHdTab('all',this)">All</button>
+        </div>
+      </div>
+      <div id="hdReqWrap"><div class="empty">Loading…</div></div>
+    </div>
+
     <!-- HOLIDAY CALENDAR -->
     <div class="page" id="page-holidays">
       <div class="page-head"><div><h2>Holiday Calendar</h2><p>School holidays for the current session</p></div></div>
@@ -386,7 +401,7 @@ let MY_CLASS_IDS=[], MY_SECTIONS=[], MY_CLASSES=[], ALL_TEACHERS=[], ALL_CLASSES
 let CLASS_NAME={}, SECTION_INFO={}, CT_BY_SECTION={}, CLASS_SORT={}
 let _students=[], _threads=[], _msgNames={}, _curThread=null, _openKey=null
 let _liveSnap=null
-const TITLES={dashboard:'Dashboard',attmonitor:'My Wing Attendance',attreport:'Attendance Report',marks:'Marks Monitor',syllabus:'Syllabus',timetable:'Timetable Viewer',substitution:'Substitution',holidays:'Holiday Calendar',students:'Students',broadcast:'Wing Broadcast',messages:'Messages',reminders:'Reminders Log'}
+const TITLES={dashboard:'Dashboard',attmonitor:'My Wing Attendance',attreport:'Attendance Report',marks:'Marks Monitor',syllabus:'Syllabus',timetable:'Timetable Viewer',substitution:'Substitution',holidays:'Holiday Calendar',halfday:'Half Day Requests',students:'Students',broadcast:'Wing Broadcast',messages:'Messages',reminders:'Reminders Log'}
 
 const $=id=>document.getElementById(id)
 function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')}
@@ -420,6 +435,7 @@ function goTo(id,el){
   if(id==='students')loadStudents()
   if(id==='broadcast')showBroadcastNote()
   if(id==='messages')loadMessages()
+  if(id==='halfday')loadHdRequests()
   if(id==='reminders')loadReminderLog()
 }
 function logout(){SPS.signOut?SPS.signOut():sb.auth.signOut().then(()=>location.href='login.html')}
@@ -1488,6 +1504,123 @@ async function sendCompose(){
   toast('Message sent','success');closeModal();loadMessages()
 }
 async function adminId(){const{data}=await sb.from('admins').select('admin_id').limit(1);return data?.[0]?.admin_id}
+
+// ═══════════ HALF DAY REQUESTS ═══════════
+let _hdTab='pending', _hdRequests=[]
+function switchHdTab(tab,btn){
+  _hdTab=tab
+  document.querySelectorAll('#page-halfday .tab-btn').forEach(b=>b.classList.remove('active'))
+  if(btn)btn.classList.add('active')
+  renderHdRequests()
+}
+async function loadHdRequests(){
+  const wrap=$('hdReqWrap');if(!wrap)return
+  ldg(wrap)
+  const secIds=MY_SECTIONS.map(s=>s.section_id)
+  if(!secIds.length){emp(wrap,'No classes assigned.');return}
+  const{data:reqs}=await sb.from('halfday_requests').select('*').eq('session_id',SESS?.session_id||'').order('created_at',{ascending:false})
+  if(!reqs||!reqs.length){emp(wrap,'No half day requests.');_hdRequests=[];updateHdBadge();return}
+  const eids=[...new Set(reqs.map(r=>r.enrollment_id))]
+  const{data:enr}=await sb.from('student_enrollments').select('enrollment_id,student_id,roll_no,class_id,section_id,classes(name),class_sections(name),students(full_name,father_name)').in('enrollment_id',eids).eq('session_id',SESS?.session_id||'')
+  const enrMap={};(enr||[]).forEach(e=>enrMap[e.enrollment_id]=e)
+  const tIds=[...new Set(reqs.map(r=>r.requested_by).filter(Boolean))]
+  const{data:tchs}=tIds.length?await sb.from('teachers').select('teacher_id,full_name').in('teacher_id',tIds):{data:[]}
+  const tMap={};(tchs||[]).forEach(t=>tMap[t.teacher_id]=t.full_name)
+  _hdRequests=reqs.filter(r=>{
+    const en=enrMap[r.enrollment_id]
+    if(!en)return false
+    r._en=en;r._teacherName=tMap[r.requested_by]||'Teacher'
+    return secIds.includes(en.section_id)
+  })
+  updateHdBadge()
+  renderHdRequests()
+}
+function updateHdBadge(){
+  const pending=_hdRequests.filter(r=>r.status==='pending').length
+  const badge=$('hdBadge')
+  if(badge){badge.textContent=pending;badge.style.display=pending?'':'none'}
+}
+function hdStatusBadge(status){
+  const colors={pending:['#FEF9C3','#92400E'],forwarded:['#DBEAFE','#1E40AF'],approved:['#DCFCE7','#166534'],rejected:['#FEE2E2','#991B1B']}
+  const c=colors[status]||['#F3F4F6','#374151']
+  return '<span style="background:'+c[0]+';color:'+c[1]+';font-size:10.5px;font-weight:700;padding:3px 10px;border-radius:999px;text-transform:capitalize">'+esc(status)+'</span>'
+}
+function renderHdRequests(){
+  const wrap=$('hdReqWrap');if(!wrap)return
+  let rows=_hdRequests
+  if(_hdTab==='pending')rows=rows.filter(r=>r.status==='pending')
+  else if(_hdTab==='forwarded')rows=rows.filter(r=>r.status==='forwarded')
+  else if(_hdTab==='resolved')rows=rows.filter(r=>r.status==='approved'||r.status==='rejected')
+  if(!rows.length){emp(wrap,'No '+_hdTab+' requests.');return}
+  wrap.innerHTML=rows.map(r=>{
+    const en=r._en||{}
+    const st=en.students||{}
+    const cls=(en.classes?.name||'')+(en.class_sections?.name?' - '+en.class_sections.name:'')
+    const dt=fmtDate(r.request_date)
+    const time=r.created_at?new Date(r.created_at).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'}):'—'
+    const isPending=r.status==='pending'
+    const actions=isPending
+      ?'<div style="display:flex;gap:8px;margin-top:12px"><button class="btn btn-primary btn-sm" onclick="hdForward(\''+r.id+'\')">Forward to Admin</button><button class="btn btn-ghost btn-sm" style="color:var(--danger)" onclick="hdReject(\''+r.id+'\')">Reject</button></div>'
+      :''
+    return '<div class="card" style="padding:16px;margin-bottom:10px">'
+      +'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">'
+      +'<div><span style="font-weight:700;font-size:14px">'+esc(st.full_name||'—')+'</span>'
+      +'<span style="color:var(--ink-soft);font-size:12px;margin-left:8px">s/o '+esc(st.father_name||'—')+'</span>'
+      +'<span style="color:var(--ink-faint);font-size:11px;margin-left:8px">'+esc(cls)+'</span>'
+      +'<span style="color:var(--ink-faint);font-size:11px;margin-left:6px">Roll '+esc(en.roll_no||'—')+'</span></div>'
+      +hdStatusBadge(r.status)+'</div>'
+      +'<div style="font-size:12px;color:var(--ink-soft);margin-bottom:6px">Requested by <b>'+esc(r._teacherName)+'</b> on '+dt+' at '+time+'</div>'
+      +(r.reason?'<div style="font-size:12.5px;background:#FEF9C3;padding:8px 12px;border-radius:var(--radius-sm);color:#92400E;margin-bottom:6px">'+esc(r.reason)+'</div>':'')
+      +(r.coordinator_notes?'<div style="font-size:12px;color:var(--ink-soft);margin-top:4px"><b>Your notes:</b> '+esc(r.coordinator_notes)+'</div>':'')
+      +actions+'</div>'
+  }).join('')
+}
+function hdForward(id){
+  openModal('Forward to Admin',
+    '<div style="margin-bottom:14px"><label style="font-size:11px;font-weight:700;color:var(--ink-soft);text-transform:uppercase;display:block;margin-bottom:6px">Notes (optional)</label>'
+    +'<textarea id="hd_coord_notes" rows="3" placeholder="e.g. Parent called, confirmed pick-up at 12pm…" style="width:100%;font-family:var(--font);font-size:13px;padding:10px 13px;border:1.5px solid var(--line);border-radius:var(--radius-sm);background:var(--lav-50);box-sizing:border-box;resize:vertical"></textarea></div>'
+    +'<label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer"><input type="checkbox" id="hd_parent_called" style="accent-color:var(--teal)"> Parent has been called & informed</label>',
+    '<button class="btn btn-ghost" onclick="closeModal()">Cancel</button><button class="btn btn-primary" onclick="hdDoForward(\''+id+'\')">Forward</button>')
+}
+async function hdDoForward(id){
+  const notes=$('hd_coord_notes')?.value?.trim()||null
+  const called=$('hd_parent_called')?.checked||false
+  const{error}=await sb.from('halfday_requests').update({
+    coordinator_action:'forwarded',coordinator_id:COORD.coordinator_id,
+    coordinator_notes:notes,parent_called:called,
+    coordinator_acted_at:new Date().toISOString(),status:'forwarded'
+  }).eq('id',id)
+  if(error){toast('Failed: '+error.message,'error');return}
+  closeModal();toast('Request forwarded to admin','success');loadHdRequests()
+}
+function hdReject(id){
+  openModal('Reject Half Day Request',
+    '<div style="margin-bottom:14px"><label style="font-size:11px;font-weight:700;color:var(--ink-soft);text-transform:uppercase;display:block;margin-bottom:6px">Reason for Rejection *</label>'
+    +'<textarea id="hd_reject_reason" rows="3" placeholder="e.g. Not a valid reason, student has exam…" style="width:100%;font-family:var(--font);font-size:13px;padding:10px 13px;border:1.5px solid var(--line);border-radius:var(--radius-sm);background:var(--lav-50);box-sizing:border-box;resize:vertical"></textarea></div>',
+    '<button class="btn btn-ghost" onclick="closeModal()">Cancel</button><button class="btn btn-primary" style="background:var(--danger)" onclick="hdDoReject(\''+id+'\')">Reject</button>')
+}
+async function hdDoReject(id){
+  const reason=$('hd_reject_reason')?.value?.trim()
+  if(!reason){toast('Please provide a reason','error');return}
+  const{error}=await sb.from('halfday_requests').update({
+    coordinator_action:'rejected',coordinator_id:COORD.coordinator_id,
+    coordinator_notes:reason,coordinator_acted_at:new Date().toISOString(),status:'rejected'
+  }).eq('id',id)
+  if(error){toast('Failed: '+error.message,'error');return}
+  closeModal();toast('Request rejected','success');loadHdRequests()
+}
+
+// Real-time subscription for half-day requests
+sb.channel('halfday-req-coord').on('postgres_changes',{event:'*',schema:'public',table:'halfday_requests'},()=>{
+  if($('page-halfday')?.classList.contains('active'))loadHdRequests()
+  else{
+    const secIds=MY_SECTIONS.map(s=>s.section_id)
+    sb.from('halfday_requests').select('enrollment_id,status,student_enrollments(section_id)').eq('session_id',SESS?.session_id||'').eq('status','pending').then(({data})=>{
+      const cnt=(data||[]).filter(r=>secIds.includes(r.student_enrollments?.section_id)).length
+      const badge=$('hdBadge');if(badge){badge.textContent=cnt;badge.style.display=cnt?'':'none'}
+    })
+  }
+}).subscribe()
 </script>
 </body>
 </html>

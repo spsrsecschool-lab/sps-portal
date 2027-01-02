@@ -1656,6 +1656,11 @@ tbody tr:hover td{background:var(--lav-50)}
             <div class="ic" style="background:linear-gradient(135deg,#F39C12,#E67E22)"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg></div>
             <h4>Half Day Records</h4><p>Record and manage student half days — search any student, set time and reason</p>
           </div>
+          <div class="menu-card" onclick="openCaSub('ca-hdreq')" style="position:relative">
+            <div class="ic" style="background:linear-gradient(135deg,#8B5CF6,#6D28D9)"><svg viewBox="0 0 24 24"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg></div>
+            <h4>Half Day Requests</h4><p>Review, approve or reject half day requests from teachers & coordinators</p>
+            <span id="hdReqMenuBadge" style="display:none;position:absolute;top:10px;right:10px;background:var(--danger);color:#fff;font-size:10px;font-weight:700;min-width:20px;height:20px;border-radius:10px;display:none;align-items:center;justify-content:center;padding:0 6px"></span>
+          </div>
         </div>
       </div>
 
@@ -1739,6 +1744,21 @@ tbody tr:hover td{background:var(--lav-50)}
           </div>
         </div>
         <div id="ahdRecordsWrap"></div>
+      </div>
+
+      <!-- ── Half Day Requests ── -->
+      <div id="ca-hdreq" style="display:none">
+        <button class="back-btn" onclick="openCaSub('ca-menu')">&#8592; Back</button>
+        <div class="page-head"><div><h2>Half Day Requests</h2><p>Approve or reject half day requests</p></div></div>
+        <div class="card" style="margin-bottom:16px">
+          <div class="tab-row" style="margin-bottom:0">
+            <button class="tab-btn active" onclick="switchHdReqTab('pending',this)">Pending & Forwarded</button>
+            <button class="tab-btn" onclick="switchHdReqTab('approved',this)">Approved</button>
+            <button class="tab-btn" onclick="switchHdReqTab('rejected',this)">Rejected</button>
+            <button class="tab-btn" onclick="switchHdReqTab('all',this)">All</button>
+          </div>
+        </div>
+        <div id="hdReqListWrap"></div>
       </div>
 
       <div id="ca-student" style="display:none">
@@ -10450,8 +10470,9 @@ async function debugAttendance(){
 }
 
 function openCaSub(id){
-  ;['ca-menu','ca-pending','ca-record','ca-student','ca-halfday'].forEach(s=>{const el=$(s);if(el)el.style.display='none'})
+  ;['ca-menu','ca-pending','ca-record','ca-student','ca-halfday','ca-hdreq'].forEach(s=>{const el=$(s);if(el)el.style.display='none'})
   const el=$(id);if(el)el.style.display='block'
+  if(id==='ca-hdreq'&&typeof loadHdReqList==='function')loadHdReqList()
 }
 
 function caInit(){
@@ -11106,6 +11127,198 @@ async function ahdDelete(id){
   toast('Record removed','success')
   ahdLoadRecords()
 }
+
+// ═══════════ HALF DAY REQUESTS (Approval Flow) ═══════════
+let _hdReqTab='pending', _hdReqs=[]
+function switchHdReqTab(tab,btn){
+  _hdReqTab=tab
+  document.querySelectorAll('#ca-hdreq .tab-btn').forEach(b=>b.classList.remove('active'))
+  if(btn)btn.classList.add('active')
+  renderHdReqList()
+}
+async function loadHdReqList(){
+  const wrap=$('hdReqListWrap');if(!wrap)return
+  ldg(wrap,'Loading requests…')
+  const{data:reqs}=await sb.from('halfday_requests').select('*').eq('session_id',SESS?.session_id||'').order('created_at',{ascending:false})
+  if(!reqs||!reqs.length){emp(wrap,'No half day requests.');_hdReqs=[];updateHdReqBadge();return}
+  const eids=[...new Set(reqs.map(r=>r.enrollment_id))]
+  const{data:enr}=await sb.from('student_enrollments').select('enrollment_id,student_id,roll_no,class_id,section_id,classes(name,sort_order),class_sections(name),students(full_name,father_name,photo_url)').in('enrollment_id',eids).eq('session_id',SESS?.session_id||'')
+  const enrMap={};(enr||[]).forEach(e=>enrMap[e.enrollment_id]=e)
+  const tIds=[...new Set(reqs.map(r=>r.requested_by).filter(Boolean))]
+  const cIds=[...new Set(reqs.map(r=>r.coordinator_id).filter(Boolean))]
+  const{data:tchs}=tIds.length?await sb.from('teachers').select('teacher_id,full_name').in('teacher_id',tIds):{data:[]}
+  const tMap={};(tchs||[]).forEach(t=>tMap[t.teacher_id]=t.full_name)
+  const{data:coords}=cIds.length?await sb.from('coordinators').select('coordinator_id,full_name').in('coordinator_id',cIds):{data:[]}
+  const coMap={};(coords||[]).forEach(c=>coMap[c.coordinator_id]=c.full_name)
+  _hdReqs=reqs.map(r=>{r._en=enrMap[r.enrollment_id]||null;r._teacherName=tMap[r.requested_by]||'Teacher';r._coordName=coMap[r.coordinator_id]||null;return r}).filter(r=>r._en)
+  updateHdReqBadge()
+  renderHdReqList()
+}
+function updateHdReqBadge(){
+  const cnt=_hdReqs.filter(r=>r.status==='pending'||r.status==='forwarded').length
+  const badge=$('hdReqMenuBadge')
+  if(badge){badge.textContent=cnt;badge.style.display=cnt?'flex':'none'}
+}
+function hdReqStatusBadge(status){
+  const colors={pending:['#FEF9C3','#92400E'],forwarded:['#DBEAFE','#1E40AF'],approved:['#DCFCE7','#166534'],rejected:['#FEE2E2','#991B1B']}
+  const c=colors[status]||['#F3F4F6','#374151']
+  return '<span style="background:'+c[0]+';color:'+c[1]+';font-size:10.5px;font-weight:700;padding:3px 10px;border-radius:999px;text-transform:capitalize">'+esc(status)+'</span>'
+}
+function renderHdReqList(){
+  const wrap=$('hdReqListWrap');if(!wrap)return
+  let rows=_hdReqs
+  if(_hdReqTab==='pending')rows=rows.filter(r=>r.status==='pending'||r.status==='forwarded')
+  else if(_hdReqTab==='approved')rows=rows.filter(r=>r.status==='approved')
+  else if(_hdReqTab==='rejected')rows=rows.filter(r=>r.status==='rejected')
+  if(!rows.length){emp(wrap,'No '+_hdReqTab+' requests.');return}
+  wrap.innerHTML=rows.map(r=>{
+    const en=r._en||{};const st=en.students||{}
+    const cls=(en.classes?.name||'')+(en.class_sections?.name?' - '+en.class_sections.name:'')
+    const dt=fmtD(r.request_date)
+    const time=r.created_at?new Date(r.created_at).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'}):'—'
+    const needsAction=r.status==='pending'||r.status==='forwarded'
+    let coordInfo=''
+    if(r.coordinator_action){
+      coordInfo='<div style="font-size:12px;color:var(--ink-soft);margin-top:6px">'
+        +'<b>Coordinator ('+esc(r._coordName||'—')+'):</b> '+esc(r.coordinator_action)
+        +(r.parent_called?' · <span style="color:var(--teal)">Parent Called ✓</span>':'')
+        +(r.coordinator_notes?' — '+esc(r.coordinator_notes):'')+'</div>'
+    }
+    let adminInfo=''
+    if(r.admin_action){
+      adminInfo='<div style="font-size:12px;color:var(--ink-soft);margin-top:4px">'
+        +'<b>Admin:</b> '+esc(r.admin_action)+(r.leave_time?' · Left at '+esc(r.leave_time):'')
+        +(r.admin_notes?' — '+esc(r.admin_notes):'')+'</div>'
+    }
+    const actions=needsAction
+      ?'<div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">'
+        +'<button class="btn btn-primary btn-sm" onclick="hdReqApprove(\''+r.id+'\')">Approve & Print Gate Pass</button>'
+        +'<button class="btn btn-ghost btn-sm" style="color:var(--danger)" onclick="hdReqReject(\''+r.id+'\')">Reject</button></div>'
+      :(r.status==='approved'?'<div style="margin-top:8px"><button class="btn btn-soft btn-sm" onclick="hdReqReprint(\''+r.id+'\')">Reprint Gate Pass</button></div>':'')
+    return '<div class="card" style="padding:16px;margin-bottom:10px">'
+      +'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">'
+      +'<div><span style="font-weight:700;font-size:14px">'+esc(st.full_name||'—')+'</span>'
+      +'<span style="color:var(--ink-soft);font-size:12px;margin-left:8px">s/o '+esc(st.father_name||'—')+'</span>'
+      +'<span style="color:var(--ink-faint);font-size:11px;margin-left:8px">'+esc(cls)+'</span>'
+      +'<span style="color:var(--ink-faint);font-size:11px;margin-left:6px">Roll '+esc(en.roll_no||'—')+'</span></div>'
+      +hdReqStatusBadge(r.status)+'</div>'
+      +'<div style="font-size:12px;color:var(--ink-soft);margin-bottom:6px">Requested by <b>'+esc(r._teacherName)+'</b> on '+dt+' at '+time+'</div>'
+      +(r.reason?'<div style="font-size:12.5px;background:#FEF9C3;padding:8px 12px;border-radius:var(--radius-sm);color:#92400E;margin-bottom:6px">'+esc(r.reason)+'</div>':'')
+      +coordInfo+adminInfo+actions+'</div>'
+  }).join('')
+}
+function hdReqApprove(id){
+  const req=_hdReqs.find(r=>r.id===id);if(!req)return
+  const en=req._en||{};const st=en.students||{}
+  const now=new Date();const hm=String(now.getHours()).padStart(2,'0')+':'+String(now.getMinutes()).padStart(2,'0')
+  openModal('Approve Half Day — '+esc(st.full_name||'Student'),
+    '<div style="margin-bottom:14px"><label style="font-size:11px;font-weight:700;color:var(--ink-soft);text-transform:uppercase;display:block;margin-bottom:6px">Time of Leaving *</label>'
+    +'<input type="time" id="hdr_leave_time" value="'+hm+'" style="width:100%;font-family:var(--font);font-size:13px;padding:9px 12px;border:1.5px solid var(--line);border-radius:var(--radius-sm);background:var(--lav-50);box-sizing:border-box"></div>'
+    +'<div style="margin-bottom:14px"><label style="font-size:11px;font-weight:700;color:var(--ink-soft);text-transform:uppercase;display:block;margin-bottom:6px">Notes (optional)</label>'
+    +'<textarea id="hdr_admin_notes" rows="2" placeholder="Optional notes…" style="width:100%;font-family:var(--font);font-size:13px;padding:9px 12px;border:1.5px solid var(--line);border-radius:var(--radius-sm);background:var(--lav-50);box-sizing:border-box;resize:vertical"></textarea></div>',
+    '<button class="btn btn-ghost" onclick="closeModal()">Cancel</button><button class="btn btn-primary" onclick="hdReqDoApprove(\''+id+'\')">Approve & Print</button>')
+}
+async function hdReqDoApprove(id){
+  const leaveTime=$('hdr_leave_time')?.value
+  if(!leaveTime){toast('Please set time of leaving','error');return}
+  const notes=$('hdr_admin_notes')?.value?.trim()||null
+  const adminId=SPS.admin?.admin_id||null
+  const{error}=await sb.from('halfday_requests').update({
+    admin_action:'approved',admin_id:adminId,admin_notes:notes,
+    admin_acted_at:new Date().toISOString(),leave_time:leaveTime,
+    status:'approved'
+  }).eq('id',id)
+  if(error){toast('Failed: '+error.message,'error');return}
+  const req=_hdReqs.find(r=>r.id===id)
+  if(req){
+    const en=req._en||{}
+    const{error:e2}=await sb.from('student_half_days').insert({
+      enrollment_id:req.enrollment_id,session_id:req.session_id||SESS?.session_id,
+      date:req.request_date,leave_time:leaveTime,reason:req.reason,approved_by:adminId
+    })
+    if(e2)console.warn('Half day record insert failed:',e2)
+  }
+  closeModal();toast('Approved','success')
+  printGatePass(id)
+  loadHdReqList()
+}
+function hdReqReject(id){
+  openModal('Reject Half Day Request',
+    '<div style="margin-bottom:14px"><label style="font-size:11px;font-weight:700;color:var(--ink-soft);text-transform:uppercase;display:block;margin-bottom:6px">Reason for Rejection *</label>'
+    +'<textarea id="hdr_reject_reason" rows="3" placeholder="e.g. Not a valid reason, student has exam…" style="width:100%;font-family:var(--font);font-size:13px;padding:9px 12px;border:1.5px solid var(--line);border-radius:var(--radius-sm);background:var(--lav-50);box-sizing:border-box;resize:vertical"></textarea></div>',
+    '<button class="btn btn-ghost" onclick="closeModal()">Cancel</button><button class="btn btn-primary" style="background:var(--danger)" onclick="hdReqDoReject(\''+id+'\')">Reject</button>')
+}
+async function hdReqDoReject(id){
+  const reason=$('hdr_reject_reason')?.value?.trim()
+  if(!reason){toast('Please provide a reason','error');return}
+  const{error}=await sb.from('halfday_requests').update({
+    admin_action:'rejected',admin_id:SPS.admin?.admin_id||null,
+    admin_notes:reason,admin_acted_at:new Date().toISOString(),status:'rejected'
+  }).eq('id',id)
+  if(error){toast('Failed: '+error.message,'error');return}
+  closeModal();toast('Request rejected','success');loadHdReqList()
+}
+function hdReqReprint(id){printGatePass(id)}
+function printGatePass(id){
+  const req=_hdReqs.find(r=>r.id===id)
+  if(!req){toast('Request not found','error');return}
+  const en=req._en||{};const st=en.students||{}
+  const cls=(en.classes?.name||'')+(en.class_sections?.name?' - '+en.class_sections.name:'')
+  const dt=req.request_date?new Date(req.request_date+'T12:00:00').toLocaleDateString('en-IN',{day:'2-digit',month:'short',year:'numeric'}):'—'
+  const leaveTime=req.leave_time||'—'
+  const now=new Date().toLocaleString('en-IN',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'})
+  const win=window.open('','_blank','width=320,height=500')
+  if(!win){toast('Popup blocked — allow popups to print gate pass','error');return}
+  win.document.write('<!DOCTYPE html><html><head><title>Gate Pass</title><style>'
+    +'@page{size:80mm auto;margin:2mm}'
+    +'*{box-sizing:border-box;margin:0;padding:0}'
+    +'body{font-family:Arial,sans-serif;width:76mm;padding:2mm;font-size:11px;color:#000}'
+    +'.center{text-align:center}'
+    +'.bold{font-weight:700}'
+    +'.line{border-bottom:1px dashed #000;margin:3mm 0}'
+    +'.row{display:flex;justify-content:space-between;margin:1.5mm 0}'
+    +'.label{color:#555;font-size:10px}'
+    +'.val{font-weight:600;font-size:11px}'
+    +'.big{font-size:14px;font-weight:700}'
+    +'.school{font-size:12px;font-weight:700;letter-spacing:.5px}'
+    +'.pass-title{font-size:16px;font-weight:900;letter-spacing:1px;margin:2mm 0}'
+    +'.reason{background:#f5f5f5;padding:2mm;border-radius:2mm;margin:2mm 0;font-size:10.5px}'
+    +'</style></head><body>'
+    +'<div class="center school">SHIV PUBLIC SR. SEC. SCHOOL</div>'
+    +'<div class="center" style="font-size:9px;color:#555">AFFILIATED TO CBSE</div>'
+    +'<div class="line"></div>'
+    +'<div class="center pass-title">GATE PASS</div>'
+    +'<div class="center" style="font-size:9.5px;color:#777">HALF DAY LEAVE</div>'
+    +'<div class="line"></div>'
+    +'<div class="row"><span class="label">Student</span><span class="val big">'+esc(st.full_name||'—')+'</span></div>'
+    +'<div class="row"><span class="label">Father</span><span class="val">'+esc(st.father_name||'—')+'</span></div>'
+    +'<div class="row"><span class="label">Class</span><span class="val">'+esc(cls)+'</span></div>'
+    +'<div class="row"><span class="label">Roll No</span><span class="val">'+esc(en.roll_no||'—')+'</span></div>'
+    +'<div class="line"></div>'
+    +'<div class="row"><span class="label">Date</span><span class="val">'+dt+'</span></div>'
+    +'<div class="row"><span class="label">Time of Leaving</span><span class="val big">'+esc(leaveTime)+'</span></div>'
+    +(req.reason?'<div style="margin-top:2mm"><span class="label">Reason:</span><div class="reason">'+esc(req.reason)+'</div></div>':'')
+    +'<div class="line"></div>'
+    +'<div class="row"><span class="label">Approved by</span><span class="val">Admin</span></div>'
+    +'<div class="row"><span class="label">Printed at</span><span class="val" style="font-size:10px">'+now+'</span></div>'
+    +'<div class="line"></div>'
+    +'<div class="center" style="margin-top:4mm;font-size:9px;color:#999">— Gate Pass —</div>'
+    +'<script>setTimeout(()=>{window.print();setTimeout(()=>window.close(),800)},400)<\/script>'
+    +'</body></html>')
+  win.document.close()
+  sb.from('halfday_requests').update({gate_pass_printed:true}).eq('id',id).then(()=>{})
+}
+
+// Real-time subscription for half-day requests (admin)
+sb.channel('halfday-req-admin').on('postgres_changes',{event:'*',schema:'public',table:'halfday_requests'},()=>{
+  if($('ca-hdreq')?.style.display!=='none')loadHdReqList()
+  else{
+    sb.from('halfday_requests').select('id').eq('session_id',SESS?.session_id||'').in('status',['pending','forwarded']).then(({data})=>{
+      const cnt=(data||[]).length
+      const badge=$('hdReqMenuBadge');if(badge){badge.textContent=cnt;badge.style.display=cnt?'flex':'none'}
+    })
+  }
+}).subscribe()
 
 function printClassAttendance(){
   const el=$('caTable')
