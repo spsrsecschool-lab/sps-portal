@@ -1582,6 +1582,11 @@ tbody tr:hover td{background:var(--lav-50)}
             <div class="meta">Per-student result slips, 6 to an A4 page, ready to print &amp; hand to parents</div>
             <div class="arow"><span>Open</span><span>→</span></div>
           </div>
+          <div class="assess-card" onclick="openReportCardGen()" style="cursor:pointer;border:1.5px solid var(--indigo)">
+            <div class="top"><h4>📋 Report Card</h4></div>
+            <div class="meta">Full 2-page annual report card with marks, attendance, achievements &amp; promotion</div>
+            <div class="arow"><span>Open</span><span>→</span></div>
+          </div>
         </div>
         <div id="templateGrid" class="grid-3"><div class="loading-row" style="grid-column:1/-1"><div class="spinner"></div></div></div>
       </div>
@@ -1592,6 +1597,10 @@ tbody tr:hover td{background:var(--lav-50)}
       <div class="sub-page" id="sub-rc-slips">
         <button class="back-btn" onclick="openSub('reportcards','sub-rc-list')"><svg viewBox="0 0 24 24" stroke-width="2"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>Back</button>
         <div id="slipsGenContent"></div>
+      </div>
+      <div class="sub-page" id="sub-rc-reportcard">
+        <button class="back-btn" onclick="openSub('reportcards','sub-rc-list')"><svg viewBox="0 0 24 24" stroke-width="2"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>Back</button>
+        <div id="reportCardGenContent"></div>
       </div>
     </div>
 
@@ -10264,6 +10273,344 @@ body{font-family:'Times New Roman',Georgia,serif;color:#111}
 async function loadTemplates(){const el=$('templateGrid');ldg(el);const{data,error}=await sb.from('report_card_templates').select('*').order('created_at');if(error||!data?.length){emp(el,'No templates yet.');el.className='';return};el.className='grid-3';el.innerHTML=data.map(t=>'<div class="assess-card"><div class="top"><h4>'+esc(t.name)+'</h4><span class="pill pill-indigo">'+esc(t.class_group||'')+'</span></div><div class="meta">'+esc((t.applicable_assessment_names||[]).join(', ')||'All assessments')+'</div></div>').join('')}
 function openAddTemplateModal(){openModal('New Report Card Template','<div class="form-row"><div class="fg"><label>Template Name *</label><input id="rt_name"></div><div class="fg"><label>Class Group *</label><input id="rt_group" placeholder="e.g. Nur-5th"></div></div><div class="form-row"><div class="fg"><label>Applicable Assessments (comma-separated)</label><input id="rt_asmts" placeholder="Term 1, Term 2"></div></div><div class="toggle-row"><span>Show rank in class</span><div class="switch" id="rt_rank" onclick="this.classList.toggle(\'on\')"></div></div><div class="toggle-row" style="border-bottom:none"><span>Include co-curricular remarks</span><div class="switch on" id="rt_cocurr" onclick="this.classList.toggle(\'on\')"></div></div>','<button class="btn btn-dark" onclick="saveTemplate()">Create Template</button><button class="btn btn-ghost" onclick="closeModal()">Cancel</button>')}
 async function saveTemplate(){const name=$('rt_name')?.value?.trim(),group=$('rt_group')?.value?.trim();if(!name||!group){toast('Name and class group required','error');return};const asmtsTxt=$('rt_asmts')?.value?.trim();const layout_config={sections:['header','student_info','marks_table','attendance_summary','grade_scale','remarks','signatures','footer'],show_rank:$('rt_rank')?.classList.contains('on'),include_cocurricular:$('rt_cocurr')?.classList.contains('on')};const{error}=await sb.from('report_card_templates').insert({name,class_group:group,applicable_assessment_names:asmtsTxt?asmtsTxt.split(',').map(s=>s.trim()).filter(Boolean):null,layout_config,created_by:SPS.admin?.admin_id});if(error){toast('Failed: '+error.message,'error');return};toast('Template created','success');closeModal();loadTemplates()}
+
+// ═══════════ REPORT CARD GENERATOR ═══════════
+function openReportCardGen(){
+  openSub('reportcards','sub-rc-reportcard')
+  const el=$('reportCardGenContent')
+  const clsOpts=(ALL_CLASSES||[]).filter(c=>c.is_active).map(c=>'<option value="'+c.class_id+'">'+esc(c.name)+'</option>').join('')
+  el.innerHTML='<div class="page-head"><div><h2>Report Card</h2><p>Map assessments to UT1, Half Yearly, UT2, Term 2, and Final columns, then generate 2-page report cards for all students.</p></div></div>'
+    +'<div class="card" style="margin-bottom:16px">'
+    +'<div class="form-row" style="flex-wrap:wrap;align-items:flex-end">'
+    +'<div class="fg"><label>Class</label><select id="rc_class" onchange="rcLoadSections()"><option value="">Select class</option>'+clsOpts+'</select></div>'
+    +'<div class="fg"><label>Section</label><select id="rc_section" onchange="rcLoadAssessments()"><option value="">Select class first</option></select></div>'
+    +'</div>'
+    +'<div id="rc_assess_map"></div>'
+    +'<div id="rc_extras" style="display:none">'
+    +'<div class="form-row" style="flex-wrap:wrap;align-items:flex-end;margin-top:12px">'
+    +'<div class="fg"><label>Promoted to Class</label><input id="rc_promoted" placeholder="e.g. VIII B"></div>'
+    +'<div class="fg"><label>School Reopens On</label><input id="rc_reopen" type="date"></div>'
+    +'<div class="fg"><label>Term Label</label><input id="rc_term" value="Annual"></div>'
+    +'</div>'
+    +'<button class="btn btn-dark" style="margin-top:8px" onclick="generateReportCards()">Generate Report Cards</button>'
+    +'</div>'
+    +'</div>'
+    +'<div id="rc_preview"></div>'
+}
+async function rcLoadSections(){
+  const cid=$('rc_class')?.value
+  $('rc_section').innerHTML='<option value="">Select class first</option>'
+  $('rc_assess_map').innerHTML=''
+  $('rc_extras').style.display='none'
+  if(!cid||!SESS)return
+  const{data:secs}=await sb.from('class_sections').select('section_id,name').eq('class_id',cid).eq('session_id',SESS.session_id).eq('is_active',true).order('name')
+  $('rc_section').innerHTML='<option value="">Select section</option>'+(secs||[]).map(s=>'<option value="'+s.section_id+'">'+esc(s.name)+'</option>').join('')
+}
+async function rcLoadAssessments(){
+  const cid=$('rc_class')?.value, sid=$('rc_section')?.value
+  $('rc_assess_map').innerHTML=''
+  $('rc_extras').style.display='none'
+  if(!cid||!sid)return
+  const{data:ac}=await sb.from('assessment_classes').select('assessments(assessment_id,name,max_marks,commencement_date)').eq('class_id',cid)
+  const asmts=(ac||[]).map(r=>r.assessments).filter(Boolean).sort((a,b)=>String(a.commencement_date||'').localeCompare(String(b.commencement_date||'')))
+  if(!asmts.length){$('rc_assess_map').innerHTML='<p style="color:var(--ink-soft);font-size:13px">No assessments found for this class.</p>';return}
+  const opts='<option value="">— skip —</option>'+asmts.map(a=>'<option value="'+a.assessment_id+'" data-max="'+a.max_marks+'">'+esc(a.name)+' (max '+a.max_marks+')</option>').join('')
+  const cols=[['UT 1','rc_ut1'],['Half Yearly','rc_hy'],['UT 2','rc_ut2'],['Term 2 Exam','rc_t2'],['Final Exam','rc_final']]
+  let h='<div style="margin-top:12px"><div style="font-size:13px;font-weight:800;margin-bottom:10px">Map Assessments to Report Card Columns</div>'
+  h+='<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px">'
+  cols.forEach(([label,id])=>{h+='<div class="fg"><label>'+label+'</label><select id="'+id+'">'+opts+'</select></div>'})
+  h+='</div></div>'
+  $('rc_assess_map').innerHTML=h
+  $('rc_extras').style.display='block'
+  // Auto-select based on name patterns
+  asmts.forEach(a=>{
+    const n=a.name.toLowerCase()
+    if(/\but\s*1\b/.test(n))$('rc_ut1').value=a.assessment_id
+    else if(/half\s*yearly/i.test(n))$('rc_hy').value=a.assessment_id
+    else if(/\but\s*2\b/.test(n))$('rc_ut2').value=a.assessment_id
+    else if(/term\s*2/i.test(n)&&!/ut/i.test(n))$('rc_t2').value=a.assessment_id
+    else if(/annual|final/i.test(n))$('rc_final').value=a.assessment_id
+  })
+}
+async function generateReportCards(){
+  const classId=$('rc_class')?.value, secId=$('rc_section')?.value
+  if(!classId||!secId){toast('Select class and section','error');return}
+  const prev=$('rc_preview'); ldg(prev,'Building report cards…')
+  const mapIds={ut1:$('rc_ut1')?.value,hy:$('rc_hy')?.value,ut2:$('rc_ut2')?.value,t2:$('rc_t2')?.value,final:$('rc_final')?.value}
+  const hasAny=Object.values(mapIds).some(v=>v)
+  if(!hasAny){toast('Map at least one assessment','error');prev.innerHTML='';return}
+  const aIds=[...new Set(Object.values(mapIds).filter(Boolean))]
+  const assessRows={}
+  for(const aid of aIds){const{data}=await sb.from('assessments').select('*').eq('assessment_id',aid).maybeSingle();if(data)assessRows[aid]=data}
+  // Students
+  const{data:studs}=await sb.from('student_enrollments').select('enrollment_id,roll_no,section_id,is_new_admission,att_from_admission,students(student_id,full_name,father_name,gender,admission_date,photo_url)').eq('session_id',SESS.session_id).eq('class_id',classId).eq('section_id',secId).eq('status','active').eq('relieved',false).order('roll_no')
+  if(!studs?.length){emp(prev,'No students found.');return}
+  const eids=studs.map(s=>s.enrollment_id)
+  // Subjects
+  let mq=sb.from('teacher_subject_class_map').select('subject_id,subjects(name,short_code)').eq('class_id',classId).eq('session_id',SESS.session_id).eq('section_id',secId)
+  const{data:subMaps}=await mq
+  const subsMap=new Map();(subMaps||[]).forEach(m=>{if(m.subject_id&&m.subjects)subsMap.set(m.subject_id,{subject_id:m.subject_id,name:m.subjects.name,short:m.subjects.short_code||m.subjects.name})})
+  const subs=[...subsMap.values()]
+  if(!subs.length){emp(prev,'No subjects mapped for this section.');return}
+  // Student-specific subjects (electives)
+  const{data:ssubs}=eids.length?await sb.from('student_subjects').select('enrollment_id,subject_id').in('enrollment_id',eids):{data:[]}
+  const subjSetMap={};(ssubs||[]).forEach(r=>{(subjSetMap[r.enrollment_id]=subjSetMap[r.enrollment_id]||new Set()).add(r.subject_id)})
+  // Per-subject max overrides per assessment
+  const ovMaps={}
+  for(const aid of aIds){
+    const{data:ovs}=await sb.from('assessment_mark_overrides').select('subject_id,max_marks,pass_marks').eq('assessment_id',aid).eq('class_id',classId)
+    const m={};(ovs||[]).forEach(o=>{m[o.subject_id]={max:o.max_marks}});ovMaps[aid]=m
+  }
+  // Marks for all assessments
+  const allMarks={}
+  for(const aid of aIds){
+    const{data:marks}=await sb.from('marks').select('enrollment_id,subject_id,marks_obtained,is_absent').in('enrollment_id',eids).eq('assessment_id',aid)
+    const m={};(marks||[]).forEach(mk=>{(m[mk.enrollment_id]=m[mk.enrollment_id]||{})[mk.subject_id]=mk});allMarks[aid]=m
+  }
+  // Attendance monthly
+  const{data:monthly}=await sb.from('attendance_monthly').select('enrollment_id,from_date,to_date,working_days,present_count').in('enrollment_id',eids).eq('session_id',SESS.session_id).order('from_date')
+  const attMap={};(monthly||[]).forEach(m=>{(attMap[m.enrollment_id]=attMap[m.enrollment_id]||[]).push(m)})
+  // Observations for teacher remarks
+  const{data:obs}=await sb.from('student_observations').select('enrollment_id,observation,teacher_id,teachers(full_name)').in('enrollment_id',eids).eq('session_id',SESS.session_id)
+  const obsMap={};(obs||[]).forEach(o=>{(obsMap[o.enrollment_id]=obsMap[o.enrollment_id]||[]).push(o.observation)})
+  // Class teacher name
+  let classTeacher=''
+  try{const{data:ct}=await sb.from('class_teacher_map').select('teachers(full_name)').eq('session_id',SESS.session_id).eq('section_id',secId).maybeSingle();classTeacher=ct?.teachers?.full_name||''}catch(e){}
+  const clsName=$('rc_class').selectedOptions[0]?.textContent||''
+  const secName=$('rc_section').selectedOptions[0]?.textContent||''
+  const promotedTo=$('rc_promoted')?.value||''
+  const reopenDate=$('rc_reopen')?.value||''
+  const termLabel=$('rc_term')?.value||'Annual'
+  // Build per-student data
+  const getMax=(aid,subId)=>{const a=assessRows[aid];const ov=ovMaps[aid]?.[subId];return(ov&&ov.max!=null)?ov.max:(a?.max_marks||100)}
+  const studentCards=studs.map(st=>{
+    const ss=subjSetMap[st.enrollment_id]
+    const stSubs=ss&&ss.size?subs.filter(s=>ss.has(s.subject_id)):subs
+    const rows=stSubs.map(sub=>{
+      const g=id=>allMarks[id]?.[st.enrollment_id]?.[sub.subject_id]
+      const ut1m=mapIds.ut1?g(mapIds.ut1):null, hym=mapIds.hy?g(mapIds.hy):null
+      const ut2m=mapIds.ut2?g(mapIds.ut2):null, t2m=mapIds.t2?g(mapIds.t2):null
+      const finm=mapIds.final?g(mapIds.final):null
+      const ut1v=ut1m?.marks_obtained!=null?parseFloat(ut1m.marks_obtained):null
+      const hyv=hym?.marks_obtained!=null?parseFloat(hym.marks_obtained):null
+      const ut2v=ut2m?.marks_obtained!=null?parseFloat(ut2m.marks_obtained):null
+      const t2v=t2m?.marks_obtained!=null?parseFloat(t2m.marks_obtained):null
+      const finv=finm?.marks_obtained!=null?parseFloat(finm.marks_obtained):null
+      const ut1max=mapIds.ut1?getMax(mapIds.ut1,sub.subject_id):20
+      const hymax=mapIds.hy?getMax(mapIds.hy,sub.subject_id):80
+      const ut2max=mapIds.ut2?getMax(mapIds.ut2,sub.subject_id):20
+      const t2max=mapIds.t2?getMax(mapIds.t2,sub.subject_id):80
+      const finmax=mapIds.final?getMax(mapIds.final,sub.subject_id):80
+      let term1=null
+      if(ut1v!=null&&hyv!=null)term1=Math.round(((ut1v+hyv)/(ut1max+hymax))*20*10)/10
+      else if(ut1v!=null)term1=Math.round((ut1v/ut1max)*20*10)/10
+      else if(hyv!=null)term1=Math.round((hyv/hymax)*20*10)/10
+      let term2=null
+      if(ut2v!=null&&t2v!=null)term2=Math.round(((ut2v+t2v)/(ut2max+t2max))*20*10)/10
+      else if(ut2v!=null)term2=Math.round((ut2v/ut2max)*20*10)/10
+      else if(t2v!=null)term2=Math.round((t2v/t2max)*20*10)/10
+      let final60=null
+      if(finv!=null)final60=Math.round((finv/finmax)*60*10)/10
+      let total=null
+      if(term1!=null||term2!=null||final60!=null)total=Math.round(((term1||0)+(term2||0)+(final60||0))*10)/10
+      return{name:sub.name,ut1:ut1v,hyv,term1,ut2:ut2v,t2:t2v,term2,finMarks:finv,final60,total,ut1max,hymax,ut2max,t2max,finmax}
+    })
+    const grandTotal=rows.reduce((s,r)=>s+(r.total||0),0)
+    const maxTotal=stSubs.length*100
+    const pct=maxTotal?Math.round(grandTotal/maxTotal*1000)/10:0
+    // Attendance by month
+    const months=['Apr','May','Jul','Aug','Sep','Oct','Nov','Dec','Jan','Feb','Mar']
+    const monthNums=[4,5,7,8,9,10,11,12,1,2,3]
+    const attRows=attMap[st.enrollment_id]||[]
+    const monthAtt=monthNums.map(mn=>{
+      const row=attRows.find(r=>{const m=parseInt(r.from_date.split('-')[1]);return m===mn})
+      return row?{wd:row.working_days||0,dp:row.present_count||0}:{wd:0,dp:0}
+    })
+    const totalWd=monthAtt.reduce((s,a)=>s+a.wd,0)
+    const totalDp=monthAtt.reduce((s,a)=>s+a.dp,0)
+    const attPct=totalWd?Math.round(totalDp/totalWd*1000)/10:0
+    const remarks=(obsMap[st.enrollment_id]||[]).join(' ')
+    return{
+      name:st.students?.full_name||'?',father:st.students?.father_name||'',
+      gender:st.students?.gender||'',roll:st.roll_no,photo:st.students?.photo_url||'',
+      rows,grandTotal:Math.round(grandTotal*10)/10,maxTotal,pct,
+      months,monthAtt,totalWd,totalDp,attPct,remarks,classTeacher
+    }
+  })
+  // Rank students by total
+  const sorted=[...studentCards].sort((a,b)=>b.grandTotal-a.grandTotal)
+  sorted.forEach((s,i)=>{s.rank=i+1})
+  studentCards.forEach(s=>{const f=sorted.find(x=>x.name===s.name&&x.roll===s.roll);if(f)s.rank=f.rank})
+  // Render preview + print button
+  prev.innerHTML='<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">'
+    +'<span style="font-weight:700">'+studentCards.length+' Report Cards Ready</span>'
+    +'<button class="btn btn-dark" onclick="printReportCards()">🖨 Print / Save PDF</button>'
+    +'</div><div style="font-size:12px;color:var(--ink-soft)">Preview of first student below. Click print to generate all.</div></div>'
+  // Store data for printing
+  window._rcData={students:studentCards,clsName,secName,promotedTo,reopenDate,termLabel,assessRows,mapIds}
+  // Show first student preview as thumbnail
+  const previewHtml=buildReportCardHTML(studentCards[0],window._rcData)
+  prev.innerHTML+=`<div style="margin-top:16px;border:1px solid var(--line);border-radius:8px;overflow:hidden;max-height:600px;overflow-y:auto">${previewHtml}</div>`
+}
+function buildReportCardHTML(st,cfg){
+  const ay=SESS?.session_id||'2026-2027'
+  const sdo=(st.gender||'').toLowerCase()==='female'?"d/o":"s/o"
+  const photoImg=st.photo?`<img src="${st.photo}" style="width:90px;height:90px;border-radius:50%;object-fit:cover;border:3px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.15)">`:'<div style="width:90px;height:90px;border-radius:50%;background:#e0e8f0;display:flex;align-items:center;justify-content:center;font-size:36px;color:#999;border:3px solid #fff">👤</div>'
+  // Page 1
+  let p1=`<div style="width:794px;min-height:1123px;background:#f0f7ff;position:relative;overflow:hidden;box-sizing:border-box;font-family:'Segoe UI',Tahoma,Geneva,Verdana,sans-serif;page-break-after:always">`
+  // Header band
+  p1+=`<div style="position:relative;height:280px;background:#d1e6f5;overflow:hidden">`
+  // Decorative shapes
+  p1+=`<div style="position:absolute;right:60px;top:20px;width:180px;height:180px;background:#f4bad9;border-radius:50%;opacity:.9"></div>`
+  p1+=`<div style="position:absolute;right:-30px;top:40px;width:200px;height:200px;background:#fc4215;border-radius:50%;clip-path:polygon(50% 0,100% 100%,0 100%);transform:rotate(136deg);opacity:.9"></div>`
+  p1+=`<div style="position:absolute;right:100px;top:100px;width:140px;height:140px;background:#106ad7;border-radius:0 50% 50% 0;opacity:.85"></div>`
+  // Logo + School name
+  p1+=`<div style="position:absolute;left:30px;top:20px;display:flex;align-items:center;gap:14px">`
+  p1+=`<div style="width:70px;height:70px;border-radius:50%;background:#c00;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:900;font-size:11px;text-align:center;border:3px solid #ffd700;line-height:1.2">SHIV<br>PUBLIC<br>SR. SEC.</div>`
+  p1+=`<div><div style="font-size:26px;font-weight:900;color:#000">SHIV PUBLIC</div><div style="font-size:16px;font-weight:700;color:#333;letter-spacing:1px">SR. SEC. SCHOOL</div></div></div>`
+  // Title
+  p1+=`<div style="position:absolute;left:30px;top:110px"><div style="font-size:54px;font-weight:900;color:#000;line-height:1.05">Student</div><div style="font-size:54px;font-weight:900;color:#000;line-height:1.05">Report Card</div></div>`
+  p1+=`<div style="position:absolute;left:30px;top:240px;font-size:18px;font-weight:700;color:#333">AY "${ay}"</div>`
+  p1+=`</div>`
+  // Student info pill
+  p1+=`<div style="margin:20px 30px;background:#f5f5dc;border-radius:20px;padding:18px 28px;display:flex;align-items:center;gap:24px">`
+  p1+=photoImg
+  p1+=`<div style="font-size:15px;line-height:1.8;font-weight:700">`
+  p1+=`<div>Student Name: <span style="color:#000">"${esc(st.name)}"</span></div>`
+  p1+=`<div>Father's Name: <span style="color:#000">"${esc(st.father)}"</span></div>`
+  p1+=`<div>Class: <span style="color:#000">"${esc(cfg.clsName)} ${esc(cfg.secName)}"</span></div>`
+  p1+=`<div style="display:flex;gap:40px"><span>Roll No.: <span style="color:#000">"${st.roll||''}"</span></span><span>Term: <span style="color:#000">"${esc(cfg.termLabel)}"</span></span></div>`
+  p1+=`</div></div>`
+  // Academic Performance heading
+  p1+=`<div style="margin:8px 30px 4px"><div style="font-size:30px;font-weight:900;color:#106ad7">Academic Performance</div>`
+  p1+=`<div style="font-size:13px;color:#333;margin-top:2px">Term 1 (20%) + Term 2 (20%) + Final Exam (60%) = Total marks out of 100 in each subject.</div></div>`
+  // Marks table
+  p1+=`<div style="margin:10px 30px 0;overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12px">`
+  // Header rows
+  p1+=`<thead><tr>`
+  p1+=`<th rowspan="2" style="border:1px solid #999;padding:6px;background:#fff;font-weight:700;width:36px">S.No.</th>`
+  p1+=`<th rowspan="2" style="border:1px solid #999;padding:6px;background:#fff;font-weight:700;text-align:left;min-width:90px">Subject</th>`
+  p1+=`<th colspan="3" style="border:1px solid #999;padding:5px;background:#f3b9d9;font-weight:700;text-align:center">Term 1</th>`
+  p1+=`<th colspan="3" style="border:1px solid #999;padding:5px;background:#f3b9d9;font-weight:700;text-align:center">Term 2</th>`
+  p1+=`<th colspan="2" style="border:1px solid #999;padding:5px;background:#f3b9d9;font-weight:700;text-align:center">Final Exam</th>`
+  p1+=`<th rowspan="2" style="border:1px solid #999;padding:5px;background:#a6cdf8;font-weight:700;text-align:center;width:48px">Total<br>(100)</th>`
+  p1+=`</tr><tr>`
+  const ut1max=st.rows[0]?.ut1max||20,hymax=st.rows[0]?.hymax||80,ut2max=st.rows[0]?.ut2max||20,t2max=st.rows[0]?.t2max||80,finmax=st.rows[0]?.finmax||80
+  p1+=`<th style="border:1px solid #999;padding:4px;background:#f3b9d9;font-size:11px;text-align:center">UT 1<br>("${ut1max}")</th>`
+  p1+=`<th style="border:1px solid #999;padding:4px;background:#f3b9d9;font-size:11px;text-align:center">Half Yearly<br>("${hymax}")</th>`
+  p1+=`<th style="border:1px solid #999;padding:4px;background:#bfdcfb;font-size:11px;text-align:center">Term 1<br>(20%)</th>`
+  p1+=`<th style="border:1px solid #999;padding:4px;background:#f3b9d9;font-size:11px;text-align:center">UT 2<br>("${ut2max}")</th>`
+  p1+=`<th style="border:1px solid #999;padding:4px;background:#f3b9d9;font-size:11px;text-align:center">Term 2 Exam<br>("${t2max}")</th>`
+  p1+=`<th style="border:1px solid #999;padding:4px;background:#bfdcfb;font-size:11px;text-align:center">Term 2<br>(20%)</th>`
+  p1+=`<th style="border:1px solid #999;padding:4px;background:#f3b9d9;font-size:11px;text-align:center">Marks<br>("${finmax}")</th>`
+  p1+=`<th style="border:1px solid #999;padding:4px;background:#bfdcfb;font-size:11px;text-align:center">Final<br>(60%)</th>`
+  p1+=`</tr></thead><tbody>`
+  st.rows.forEach((r,i)=>{
+    p1+=`<tr style="background:${i%2===0?'#fff':'#f8f8f8'}">`
+    p1+=`<td style="border:1px solid #ccc;padding:5px;text-align:center">${i+1}.</td>`
+    p1+=`<td style="border:1px solid #ccc;padding:5px;font-weight:600">"${esc(r.name)}"</td>`
+    p1+=`<td style="border:1px solid #ccc;padding:5px;text-align:center">${r.ut1!=null?'"'+r.ut1+'"':''}</td>`
+    p1+=`<td style="border:1px solid #ccc;padding:5px;text-align:center">${r.hyv!=null?'"'+r.hyv+'"':''}</td>`
+    p1+=`<td style="border:1px solid #ccc;padding:5px;text-align:center;background:#f0f6ff;font-weight:600">${r.term1!=null?'"'+r.term1+'"':''}</td>`
+    p1+=`<td style="border:1px solid #ccc;padding:5px;text-align:center">${r.ut2!=null?'"'+r.ut2+'"':''}</td>`
+    p1+=`<td style="border:1px solid #ccc;padding:5px;text-align:center">${r.t2!=null?'"'+r.t2+'"':''}</td>`
+    p1+=`<td style="border:1px solid #ccc;padding:5px;text-align:center;background:#f0f6ff;font-weight:600">${r.term2!=null?'"'+r.term2+'"':''}</td>`
+    p1+=`<td style="border:1px solid #ccc;padding:5px;text-align:center">${r.finMarks!=null?'"'+r.finMarks+'"':''}</td>`
+    p1+=`<td style="border:1px solid #ccc;padding:5px;text-align:center;background:#f0f6ff;font-weight:600">${r.final60!=null?'"'+r.final60+'"':''}</td>`
+    p1+=`<td style="border:1px solid #ccc;padding:5px;text-align:center;background:#e8f0fe;font-weight:700">${r.total!=null?'"'+r.total+'"':''}</td>`
+    p1+=`</tr>`
+  })
+  p1+=`</tbody></table>`
+  // Summary row
+  p1+=`<div style="display:flex;gap:0;margin-top:-1px;font-size:12.5px">`
+  p1+=`<div style="flex:2;border:1px solid #999;padding:6px 10px;background:#fff;font-weight:700">Grand Total: "${st.grandTotal}" out of "${st.maxTotal}"</div>`
+  p1+=`<div style="flex:1.5;border:1px solid #999;border-left:0;padding:6px 10px;background:#fff;font-weight:700">Percentage: "${st.pct}%"</div>`
+  p1+=`<div style="flex:1;border:1px solid #999;border-left:0;padding:6px 10px;background:#fff;font-weight:700">Rank: "${st.rank||''}"</div>`
+  p1+=`</div></div>`
+  // Teacher's Remarks
+  p1+=`<div style="margin:18px 30px 0"><div style="font-size:26px;font-weight:900;color:#106ad7;margin-bottom:2px">Teacher's Remarks</div>`
+  p1+=`<div style="font-size:13px;color:#555;margin-bottom:8px">The class teacher's feedback on the student's progress and conduct this session.</div>`
+  p1+=`<div style="border:1px solid #ccc;border-radius:12px;padding:14px 18px;min-height:60px;font-size:13.5px;line-height:1.6;color:#222;background:#fff">`
+  p1+=`"${esc(st.remarks||'—')}"</div></div>`
+  p1+=`</div>`
+  // Page 2
+  let p2=`<div style="width:794px;min-height:1123px;background:#f0f7ff;position:relative;overflow:hidden;box-sizing:border-box;font-family:'Segoe UI',Tahoma,Geneva,Verdana,sans-serif;page-break-after:always">`
+  // Attendance
+  p2+=`<div style="margin:30px 30px 0"><div style="font-size:30px;font-weight:900;color:#106ad7">Student's Attendance</div>`
+  p2+=`<div style="font-size:13px;color:#555;margin-bottom:10px">Month-wise attendance record for this academic session.</div>`
+  p2+=`<table style="width:100%;border-collapse:collapse;font-size:12px">`
+  p2+=`<thead><tr><th style="border:1px solid #999;padding:6px;background:#f3b9d9;font-weight:700;text-align:left">Month</th>`
+  st.months.forEach(m=>{p2+=`<th style="border:1px solid #999;padding:5px;background:#f3b9d9;font-weight:700;text-align:center;font-size:11.5px">${m}</th>`})
+  p2+=`<th style="border:1px solid #999;padding:5px;background:#f3b9d9;font-weight:700;text-align:center">Total</th>`
+  p2+=`<th rowspan="3" style="border:1px solid #999;padding:8px;background:#106ad7;color:#fff;text-align:center;font-size:13px;width:90px;vertical-align:middle"><div style="font-weight:400;font-size:11px">Attendance</div><div style="font-size:32px;font-weight:900">${st.attPct}%</div><div style="font-size:11px">for the session</div></th>`
+  p2+=`</tr></thead><tbody>`
+  p2+=`<tr style="background:#fff"><td style="border:1px solid #ccc;padding:5px;font-weight:600">Working<br>days</td>`
+  st.monthAtt.forEach(a=>{p2+=`<td style="border:1px solid #ccc;padding:5px;text-align:center">"${a.wd||''}"</td>`})
+  p2+=`<td style="border:1px solid #ccc;padding:5px;text-align:center;font-weight:700">"${st.totalWd}"</td></tr>`
+  p2+=`<tr style="background:#f8f8f8"><td style="border:1px solid #ccc;padding:5px;font-weight:600">Days<br>present</td>`
+  st.monthAtt.forEach(a=>{p2+=`<td style="border:1px solid #ccc;padding:5px;text-align:center">"${a.dp||''}"</td>`})
+  p2+=`<td style="border:1px solid #ccc;padding:5px;text-align:center;font-weight:700">"${st.totalDp}"</td></tr>`
+  p2+=`</tbody></table></div>`
+  // Achievements & Strengths
+  p2+=`<div style="margin:24px 30px 0"><div style="font-size:30px;font-weight:900;color:#106ad7">Achievements &amp; Strengths</div>`
+  p2+=`<div style="font-size:13px;color:#555;margin-bottom:14px">Strengths and achievements shown by the student this session.</div>`
+  p2+=`<div style="display:flex;gap:16px">`
+  const cards=[
+    {title:'Personality',bg:'#106ad7',clr:'#106ad7',items:['Punctual','Well-behaved','Helpful','Confident','Honest']},
+    {title:'Learning',bg:'#fb4314',clr:'#fb4314',items:['Neat work','Attentive','Curious','Good reader','Most improved']},
+    {title:'Activities',bg:'#f3b9d9',clr:'#d9649f',titleClr:'#0053b8',items:['Sports','Art & craft','Music & dance','Public speaking','Teamwork']}
+  ]
+  cards.forEach(c=>{
+    p2+=`<div style="flex:1">`
+    p2+=`<div style="background:${c.bg};border-radius:999px;padding:8px 20px;text-align:center;font-weight:700;font-size:14px;color:${c.titleClr||'#fff'};margin-bottom:10px">${c.title}</div>`
+    c.items.forEach(it=>{
+      p2+=`<div style="display:flex;align-items:center;gap:10px;margin-bottom:6px"><div style="width:19px;height:19px;border-radius:50%;border:2px solid ${c.clr};background:#fff;flex-shrink:0"></div><span style="font-size:13.5px">${it}</span></div>`
+    })
+    p2+=`</div>`
+  })
+  p2+=`</div></div>`
+  // Special achievement
+  p2+=`<div style="margin:18px 30px 0;background:#fff;border-radius:23px;padding:12px 24px;display:flex;align-items:center;gap:14px">`
+  p2+=`<span style="font-weight:700;font-size:15px;color:#106ad7;white-space:nowrap">Special achievement:</span>`
+  p2+=`<div style="flex:1;border-bottom:1px solid #9bb8da;min-height:20px"></div></div>`
+  // Promotion line
+  if(cfg.promotedTo||cfg.reopenDate){
+    const reopenFmt=cfg.reopenDate?new Date(cfg.reopenDate+'T12:00:00').toLocaleDateString('en-IN',{day:'numeric',month:'long',year:'numeric'}):''
+    p2+=`<div style="margin:18px 30px 0;background:#e3effc;border-radius:23px;padding:12px 20px;display:flex;align-items:center;gap:12px">`
+    p2+=`<div style="width:34px;height:34px;border-radius:50%;background:#106ad7;display:flex;align-items:center;justify-content:center;color:#fff;font-size:18px;flex-shrink:0">★</div>`
+    p2+=`<div style="font-size:17px;font-weight:700;color:#0053b8">`
+    if(cfg.promotedTo)p2+=`Promoted to class "${esc(cfg.promotedTo)}".`
+    if(cfg.reopenDate)p2+=` School will reopen on "${reopenFmt}".`
+    p2+=`</div></div>`
+  }
+  // Signatures
+  p2+=`<div style="margin:40px 90px 0;display:flex;justify-content:space-between">`
+  p2+=`<div style="text-align:center"><div style="width:250px;border-bottom:1px solid #000;margin-bottom:6px"></div><div style="font-size:16px;font-weight:700">Class Teacher</div></div>`
+  p2+=`<div style="text-align:center"><div style="width:250px;border-bottom:1px solid #000;margin-bottom:6px"></div><div style="font-size:16px;font-weight:700">Principal</div></div>`
+  p2+=`</div>`
+  // Footer
+  p2+=`<div style="position:absolute;bottom:0;left:0;right:0;height:170px;display:flex;overflow:hidden">`
+  p2+=`<div style="flex:0 0 373px;height:100%;background:#ffc107;display:flex;align-items:flex-end;justify-content:center;overflow:hidden">`
+  p2+=`<div style="font-size:48px;padding:20px">🎓👩‍🎓👦</div></div>`
+  p2+=`<div style="flex:1;background:#0053b8;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:20px;color:#fff">`
+  p2+=`<div style="font-size:28px;font-weight:900;margin-bottom:4px">Shiv Public Sr. Sec. School</div>`
+  p2+=`<div style="font-size:14px">Affiliated to HBSE, based on CBSE pattern</div>`
+  p2+=`<div style="font-size:14px">A-221A, Dabua Colony, NIT Faridabad</div>`
+  p2+=`<div style="font-size:16px;font-weight:700;margin-top:8px;font-style:italic">Empowering every student,</div>`
+  p2+=`<div style="font-size:16px;font-weight:700;font-style:italic">enriching our community</div>`
+  p2+=`<div style="font-size:14px;font-weight:700;margin-top:8px">EST. 1990</div>`
+  p2+=`</div></div>`
+  p2+=`</div>`
+  return p1+p2
+}
+function printReportCards(){
+  if(!window._rcData?.students?.length){toast('No data to print','error');return}
+  const all=window._rcData.students.map(s=>buildReportCardHTML(s,window._rcData)).join('')
+  const w=window.open('','_blank')
+  w.document.write(`<!DOCTYPE html><html><head><title>Report Cards - ${esc(window._rcData.clsName)} ${esc(window._rcData.secName)}</title><style>@page{size:A4 portrait;margin:0}*{box-sizing:border-box;margin:0;padding:0}body{margin:0}@media print{body{-webkit-print-color-adjust:exact;print-color-adjust:exact}}</style></head><body>${all}</body></html>`)
+  w.document.close()
+  setTimeout(()=>w.print(),600)
+}
 
 // ═══════════ HOLIDAY CALENDAR ═══════════
 function populateCalMonths(){
